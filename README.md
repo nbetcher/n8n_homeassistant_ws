@@ -10,11 +10,9 @@ Home Assistant is an open source Smart Home Automation Platform.
 
 [Installation](#installation)  
 [Operations](#operations)  
-[Credentials](#credentials)  <!-- delete if no auth needed -->  
-[Compatibility](#compatibility)  
-[Usage](#usage)  <!-- delete if not using this section -->  
+[Credentials](#credentials)  
 [Resources](#resources)  
-[Version history](#version-history)  <!-- delete if not using this section -->  
+[Version history](#version-history)  
 
 ## Installation
 
@@ -36,8 +34,8 @@ n8n comes with built-in Home Assistant nodes that use the REST API. This communi
 | **States** | ✅ Get/Set states | ✅ Get states |
 | **Service Actions** | ✅ Execute services | ✅ Execute services with dynamic options |
 | **Logbook** | ✅ Access to logbook entries | ✅ Access to logbook entries |
-| **Categories** | ❌ Not available | ✅ Component-based filtering |
-| **Camera** | ✅ Available | ❌ Not available
+| **Categories** | ❌ Not available | ✅ List categories by scope |
+| **Camera** | ✅ Available | ❌ Not available |
 
 ### Key Advantages of WebSocket API
 
@@ -60,6 +58,8 @@ The primary node for interacting with Home Assistant via WebSocket API.
   - `list` - Get all areas
 - **Category** 
   - `list` - Get categories by scope
+- **Config**
+  - `get` - Get the Home Assistant configuration
 - **Device**
   - `list` - Get devices (optionally filtered by area)
 - **Entity**
@@ -68,9 +68,13 @@ The primary node for interacting with Home Assistant via WebSocket API.
   - `list` - Get states (with filtering by entity type, entity ID, or area)
 - **Service Action**
   - `list` - Get available services
-  - `execute` - Execute service calls with parameters
+  - `execute` - Execute service calls with parameters. A service that acts on a target accepts an entity, device, area, floor or label. Several IDs can be given separated by commas.
 - **Logbook**
-  - `read` - Read logbook entries (with time range, device, and entity filtering)
+  - `read` - Read logbook entries (with time range, device, and entity filtering). A time without a zone is read in the time zone of the workflow.
+
+The filters take IDs, such as the area ID `living_room`, not display names. Pick from the list, or switch to **By ID**. The entity type is the part of an entity ID before the dot, such as `sensor`.
+
+When **Continue On Fail** is enabled in the node settings, an input item that fails produces an item with the error message, and the remaining items are still processed.
 
 #### 2. **Home Assistant WS Trigger** (Trigger Node)
 Triggers workflows based on Home Assistant events.
@@ -90,7 +94,7 @@ Provides access to any WebSocket command not covered by the main node.
 
 Each object in a response becomes an output item. Scalar and null results appear under `result`. When a node processes several inputs, it sends all results to the same output and links each result to its input.
 
-#### 4. **Home Assistant WS Generic Trigger** (Generic Trigger Node)
+#### 4. **Home Assistant Generic WS Trigger** (Generic Trigger Node)
 Subscribe to any WebSocket event type not covered by the main trigger node.
 
 **Features:**
@@ -102,7 +106,12 @@ For both generic nodes, set the command in **Type**. Supply parameters as key-va
 
 ## Credentials
 
-See the [Home Assistant credential guide](https://docs.n8n.io/integrations/builtin/credentials/homeassistant/). Configure the final WebSocket host and protocol directly. The nodes refuse redirects to keep your API key on the configured server. If a proxy returns HTTP 401 or 403, triggers report the access failure to n8n and stop reconnecting.
+See the [Home Assistant credential guide](https://docs.n8n.io/integrations/builtin/credentials/homeassistant/) for how to create the API key (a long-lived access token).
+
+- **Protocol**: `ws` for a plain connection, which is what Home Assistant offers on port 8123, or `wss` when it is reached over HTTPS, for example through a reverse proxy.
+- **Host**: host name and port only, such as `homeassistant.local:8123`. Do not include `http://` or a path. A host that cannot be used is reported as an error and not retried.
+
+Configure the final WebSocket host and protocol directly. The nodes refuse redirects to keep your API key on the configured server. If a proxy returns HTTP 401 or 403, triggers report the access failure to n8n and stop reconnecting.
 
 Two more settings control how the nodes deal with an unavailable Home Assistant:
 
@@ -118,5 +127,15 @@ Active workflows use changed settings after they are activated again, or after n
 * [Home Assistant Websocket API](https://developers.home-assistant.io/docs/api/websocket)
 
 ## Version history
+* 1.1.0
+  * Triggers stay connected when Home Assistant restarts, and keep trying while it is down. See [Credentials](#credentials) for the new Reconnect Delay and Request Timeout settings.
+  * A node with several input items sends all results to its one output, each linked to its input item. Before, only the results of the first item reached the next node. Use **Execute Once** in the node settings if you want the result a single time.
+  * The Protocol setting now defaults to `ws`, which matches the default host and what credentials used before the setting existed. Choose `wss` for HTTPS.
+  * Service fields: lists and objects from expressions are accepted, colours are lists, select fields understand labelled options, and a service can target devices, areas, floors and labels as well as entities. The target entity is no longer a required field, so add the kind of target you need.
+  * The Entity Type list shows the domains that have entities, not every loaded component.
+  * Device triggers of integrations that add their own keys, such as Z-Wave JS, can be subscribed.
+  * Continue On Fail is supported, and errors name the input item.
+  * Results keep fields this package does not know, such as ones added by a newer Home Assistant.
+* 1.0.6: Secure WebSockets (`wss`)
 * 1.0.0: Initial Release
 
