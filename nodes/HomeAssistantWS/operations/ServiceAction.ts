@@ -1,6 +1,7 @@
-import { IDataObject, IExecuteFunctions, INodeExecutionData, INodeProperties } from "n8n-workflow";
+import { IDataObject, IExecuteFunctions, INodeExecutionData, INodeProperties, NodeOperationError } from "n8n-workflow";
 import { HomeAssistant } from "../HomeAssistant";
-import { mapResults } from "../utils";
+import { TARGET_FIELDS } from "../serviceMapping";
+import { forEachItem, mapResults } from "../utils";
 
 
 
@@ -48,9 +49,10 @@ export const serviceActionOperations: INodeProperties[] = [
 				},
 			},
 			{
-				displayName: 'By Name',
+				displayName: 'By ID',
 				name: 'name',
 				type: 'string',
+				placeholder: 'light',
 			},
 		],
 		displayOptions: {
@@ -81,9 +83,10 @@ export const serviceActionOperations: INodeProperties[] = [
 				},
 			},
 			{
-				displayName: 'By Name',
+				displayName: 'By ID',
 				name: 'name',
 				type: 'string',
+				placeholder: 'turn_on',
 			},
 		],
 		displayOptions: {
@@ -162,40 +165,42 @@ export const serviceActionFields: INodeProperties[] = [
 export async function executeServiceActionOperation(t: IExecuteFunctions, assistant: HomeAssistant, items: IDataObject[]): Promise<INodeExecutionData[][]> {
 	const operation = t.getNodeParameter("operation", 0) as string // all operations are the same
 
-	const results: IDataObject[][] = [];
-
 	switch (operation) {
-		case 'list': {
-			for (let i = 0; i < items.length; i++) {
+		case 'list':
+			return mapResults(t, items, await forEachItem(t, items, async (i) => {
 				const serviceDomain = t.getNodeParameter("serviceDomainId", i, '', {extractValue: true}) as string;
-				const data = await assistant.get_service_actions(serviceDomain)
-				results.push(data as any[]);
-			}
-
-			break;
-		}
-		case 'execute': {
-			for (let i = 0; i < items.length; i++) {
-				const data = await executeServerAction(t, assistant, i);
-				results.push([data]);
-			}
-			break;
-		}
+				return await assistant.get_service_actions(serviceDomain) as any[];
+			}));
+		case 'execute':
+			return mapResults(t, items, await forEachItem(t, items, async (i) => [await executeServerAction(t, assistant, i)]));
 		default:
-			throw new Error(`Unknown operation: ${operation}`);
+			throw new NodeOperationError(t.getNode(), `Unknown operation: ${operation}`);
 	}
-
-	return mapResults(t, items, results);
 }
 async function executeServerAction(t: IExecuteFunctions, assistant: HomeAssistant, item: number): Promise<any> {
 	const additionalFields = t.getNodeParameter('additionalFields', item, {});
-	const serviceDomain = t.getNodeParameter("serviceDomainId", item, '', {extractValue: true}) as string;
-	const serviceName = t.getNodeParameter("serviceId", item, '', {extractValue: true}) as string;
+	const serviceDomain = (t.getNodeParameter("serviceDomainId", item, '', {extractValue: true}) as string)?.trim();
+	const serviceName = (t.getNodeParameter("serviceId", item, '', {extractValue: true}) as string)?.trim();
+	if (!serviceDomain) {
+		throw new NodeOperationError(t.getNode(), 'Service Domain is required', { itemIndex: item });
+	}
+	if (!serviceName) {
+		throw new NodeOperationError(t.getNode(), 'Service is required', { itemIndex: item });
+	}
 	const serviceAttributeFields = (t.getNodeParameter("serviceAttributeFields", item) as IDataObject)?.value as IDataObject;
 
 	const serviceData: IDataObject = {};
 	for(let f in serviceAttributeFields){
-			serviceData[f] = serviceAttributeFields[f];
+			const value = serviceAttributeFields[f];
+			// A field that was added but left unset. Home Assistant rejects null for most fields.
+			if (value === null || value === undefined) {
+				continue;
+			}
+			// Home Assistant splits "light.a, light.b" itself, but not the other kinds of target.
+			const isIdList = TARGET_FIELDS.includes(f) && f !== 'entity_id' && typeof value === 'string' && value.includes(',');
+			serviceData[f] = isIdList
+				? value.split(',').map((id) => id.trim()).filter(Boolean)
+				: value;
 	}
 
 

@@ -1,6 +1,20 @@
 import { ILoadOptionsFunctions, INodePropertyOptions, ResourceMapperField, ResourceMapperFields } from "n8n-workflow";
 import { HomeAssistant } from "./HomeAssistant";
 
+/**
+ * The ways to say what a service acts on. Home Assistant accepts them next to the fields of the
+ * service, and wants at least one of them for a service that has a target.
+ */
+export const TARGET_FIELDS = ['entity_id', 'device_id', 'area_id', 'floor_id', 'label_id'];
+
+const TARGET_NAMES: Record<string, string> = {
+	entity_id: 'Target Entity',
+	device_id: 'Target Device',
+	area_id: 'Target Area',
+	floor_id: 'Target Floor',
+	label_id: 'Target Label',
+};
+
 
 export async function getMappingColumns(
 	this: ILoadOptionsFunctions,
@@ -31,15 +45,18 @@ export async function getMappingColumns(
 				emptyFieldsNotice: 'Service not found',
 			})
 		} else {
-			if (service.target?.entity) { // TODO target devices
-				fields.push({
-					id: 'entity_id',
-					displayName: 'Target Entity',
-					type: 'string',
-					defaultMatch: true,
-					required: true,
-					display: true,
-				});
+			if (service.target !== undefined && service.target !== null) {
+				for (const id of TARGET_FIELDS) {
+					fields.push({
+						id,
+						displayName: TARGET_NAMES[id],
+						type: 'string',
+						defaultMatch: true,
+						// Any one of them will do, so none can be required.
+						required: false,
+						display: true,
+					});
+				}
 			}
 
 			addFields(fields, service.fields);
@@ -52,73 +69,66 @@ function addFields(fields: ResourceMapperField[], definitions: Record<string, an
 	for (const [id, field] of Object.entries(definitions)) {
 		if (field?.fields) {
 			addFields(fields, field.fields);
-		} else {
+		} else if (!fields.some((existing) => existing.id === id)) {
 			fields.push(createMappedField(id, field ?? {}));
 		}
 	}
 }
 
-function createMappedField(f: string, fieldDesc: any): ResourceMapperField {
-	const type = Object.keys(fieldDesc.selector ?? {})[0];
-
-	let fieldType:any = {
-		type: "string"
+/** A select option is either its value, or a value with a label. */
+function selectOptions(options: unknown): INodePropertyOptions[] {
+	if (!Array.isArray(options)) {
+		return [];
 	}
+	return options
+		.map((option) => (option !== null && typeof option === 'object' ? option : { value: option }))
+		.filter((option) => option.value !== undefined && option.value !== null)
+		.map((option) => ({ name: String(option.label ?? option.value), value: option.value }));
+}
 
-	switch (type) {
+/**
+ * The n8n type for a Home Assistant selector.
+ *
+ * n8n checks a value against its type before the node runs. It does not check 'string', so that is
+ * also the type for fields that take a list or an object, such as the object, duration and entity
+ * selectors: an expression can then supply either. 'object' would refuse lists and entity IDs.
+ */
+function fieldType(selector: Record<string, any> = {}): Pick<ResourceMapperField, 'type' | 'options'> {
+	const kind = Object.keys(selector)[0];
+	const config = selector[kind] ?? {};
+
+	switch (kind) {
 		case 'number':
 		case 'color_temp':
-			fieldType = {
-				type: "number"
-			}
-			break;
-
+			return { type: 'number' };
+		case 'boolean':
+			return { type: 'boolean' };
 		case 'rgb_color':
-			case 'color_rgb':
-		case 'object':
-			fieldType = {
-				type: "object"
+		case 'color_rgb':
+			return { type: 'array' };
+		case 'select': {
+			const options = selectOptions(config.options);
+			if (config.multiple) {
+				return { type: 'array' };
 			}
-			break;
-
-		case 'select':
-			let options: INodePropertyOptions[] = [];
-			fieldDesc.selector.select.options.forEach((o: string) => {
-				options.push({
-					name: o,
-					value: o
-				})
-			});
-			fieldType = {
-				type: "options",
-				options: options
+			// A fixed list would refuse the custom values that Home Assistant allows here.
+			if (config.custom_value || options.length === 0) {
+				return { type: 'string' };
 			}
-			break;
-
-			case 'boolean':
-				fieldType = {
-					type: "boolean",
-
-				}
-				break;
-
-			case 'entity':
-				fieldType = {
-					type: "object",
-				}
-				break;
-
+			return { type: 'options', options };
+		}
+		default:
+			return { type: 'string' };
 	}
+}
 
-
-
+function createMappedField(f: string, fieldDesc: any): ResourceMapperField {
 	return {
 		id: f,
 		displayName: fieldDesc.name ?? f,
 		defaultMatch: true,
 		required: fieldDesc.required ?? false,
 		display: true,
-		...fieldType
+		...fieldType(fieldDesc.selector),
 	};
 }
-
