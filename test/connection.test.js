@@ -46,6 +46,8 @@ class FakeHomeAssistant {
 	connections = 0;
 	running = true;
 	rejectToken = false;
+	upgradeStatus = 101;
+	attempts = 0;
 	/** Commands to ignore, refuse or drop the connection on. */
 	ignore = new Set();
 	refuse = new Set();
@@ -53,7 +55,14 @@ class FakeHomeAssistant {
 	port = 0;
 
 	async up() {
-		this.server = new WebSocketServer({ port: this.port, host: '127.0.0.1' });
+		this.server = new WebSocketServer({
+			port: this.port,
+			host: '127.0.0.1',
+			verifyClient: (_info, done) => {
+				this.attempts++;
+				done(this.upgradeStatus === 101, this.upgradeStatus);
+			},
+		});
 		await new Promise((resolve) => this.server.once('listening', resolve));
 		this.port = this.server.address().port;
 		this.server.on('connection', (client) => this.accept(client));
@@ -126,7 +135,7 @@ class FakeHomeAssistant {
 	});
 }
 
-async function runTrigger(ha, { mode = 'trigger', Node = HomeAssistantWsTrigger, resource = 'state' } = {}) {
+async function runTrigger(ha, { mode = 'trigger', Node = HomeAssistantWsTrigger, resource = 'state', params } = {}) {
 	const run = { events: 0, errors: [] };
 	const parameters = {
 		resource,
@@ -137,6 +146,7 @@ async function runTrigger(ha, { mode = 'trigger', Node = HomeAssistantWsTrigger,
 		hasParameters: true,
 		specifyBody: 'json',
 		jsonBody: '{"event_type":"state_changed"}',
+		...params,
 	};
 	const { closeFunction } = await new Node().trigger.call({
 		getNodeParameter: (name) => parameters[name],
@@ -200,6 +210,49 @@ function scenario(name, test) {
 }
 
 describe('triggers', { concurrency: true }, () => {
+	scenario('ignore a subscription refusal in flight at shutdown', async (ha, start) => {
+		const run = await start();
+		ha.refuse.add('subscribe_events');
+		ha.server.once('connection', (client) => {
+			// Stop after the server sends its refusal but before the client can receive it.
+			client.on('message', (data) => {
+				if (JSON.parse(data).type === 'subscribe_events') void run.stop();
+			});
+		});
+		ha.dropClients();
+		await eventually(() => ha.connections === 2 && ha.clients.size === 0, 'shutdown');
+		assert.deepStrictEqual(run.errors, []);
+	});
+
+	scenario('fail activation when the upgrade requires authorization', async (ha, start) => {
+		ha.upgradeStatus = 401;
+		await assert.rejects(start(), /HTTP 401/);
+	});
+
+	scenario('stop retrying when access is forbidden on reconnect', async (ha, start) => {
+		const run = await start();
+		ha.upgradeStatus = 403;
+		ha.dropClients();
+		await eventually(() => run.errors.length, 'forbidden upgrade', 3000);
+		assert.match(run.errors[0], /HTTP 403/);
+		await sleep(1200);
+		assert.strictEqual(ha.attempts, 2);
+	});
+
+	scenario('recover after a temporary upgrade failure', async (ha, start) => {
+		ha.upgradeStatus = 503;
+		const run = await start();
+		ha.upgradeStatus = 101;
+		await assertReceivesEventsOnce(ha, run);
+	});
+
+	scenario('reject invalid generic settings while offline', async (ha, start) => {
+		await ha.down();
+		const generic = (params) => start({ Node: HomeAssistantWsGenericTrigger, params });
+		await assert.rejects(generic({ type: '' }), /Type is required/);
+		await assert.rejects(generic({ jsonBody: '{' }), /JSON/);
+	});
+
 	scenario('receive the events of their entity', async (ha, start) => {
 		await assertReceivesEventsOnce(ha, await start());
 	});

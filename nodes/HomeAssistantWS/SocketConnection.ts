@@ -4,7 +4,7 @@ import { WebSocket } from 'ws';
 /** The connection failed, dropped or stopped responding. Trying again can work. */
 export class ConnectionError extends Error {}
 
-/** Home Assistant rejected the access token. Trying again cannot work. */
+/** The server denied access during the upgrade or token exchange. */
 export class AuthenticationError extends Error {}
 
 type EventHandler = (event: any) => void;
@@ -68,6 +68,14 @@ export class SocketConnection {
 		});
 		// Callers handle this when they use the connection. Nobody may be using it when it fails.
 		this.ready.catch(() => {});
+
+		// Handling this event makes us responsible for aborting the failed handshake.
+		this.ws.on('unexpected-response', (_request, { statusCode }) => {
+			const message = `Home Assistant WebSocket upgrade failed (HTTP ${statusCode})`;
+			this.fail(statusCode === 401 || statusCode === 403
+				? new AuthenticationError(message)
+				: new ConnectionError(message));
+		});
 
 		// 'close' always follows 'error'.
 		this.ws.on('error', (error: Error) => {

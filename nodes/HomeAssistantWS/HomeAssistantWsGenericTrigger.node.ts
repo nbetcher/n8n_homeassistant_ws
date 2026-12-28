@@ -37,29 +37,19 @@ export class HomeAssistantWsGenericTrigger  implements INodeType {
 	}
 
 	async trigger(this: ITriggerFunctions): Promise<ITriggerResponse> {
-		return await startTrigger(this, async (assistant, onEvent) => {
-			const type = this.getNodeParameter('type', null, {});
+		const type = this.getNodeParameter('type', null);
+		if (typeof type !== 'string' || !type.trim()) {
+			throw new NodeOperationError(this.getNode(), 'Type is required');
+		}
 
-			if (!type) {
-				throw new NodeOperationError(this.getNode(), 'Type is required')
-			}
-
-			const hasParameters = this.getNodeParameter('hasParameters', null)
-			const bodyParameters = this.getNodeParameter(
-				'bodyParameters.parameters',
-				null,
-			);
-
-			const jsonBodyParameter = this.getNodeParameter('jsonBody', null) as string;
-
-			const queryParams: any = parseQueryParams(
-				this,
-				hasParameters as boolean,
-				bodyParameters,
-				jsonBodyParameter
-			);
-
-			await assistant.subscribe_generic(type as string, queryParams, onEvent);
-		});
+		const queryParams = parseQueryParams(
+			this,
+			this.getNodeParameter('hasParameters', false) as boolean,
+			this.getNodeParameter('bodyParameters.parameters', null),
+			this.getNodeParameter('jsonBody', null) as string,
+		);
+		return startTrigger(this, (assistant, onEvent) =>
+			assistant.subscribe_generic(type, queryParams, onEvent),
+		);
 	}
 }

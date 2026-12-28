@@ -26,9 +26,14 @@ export async function startTrigger(
 	let active = false;
 	let subscribed: Promise<void> | undefined;
 
+	const stop = () => {
+		active = false;
+		assistant.close();
+	};
+
 	const reportIfActive = (error: Error) => {
 		if (active && !(error instanceof ConnectionError)) {
-			assistant.close();
+			stop();
 			context.emitError(new NodeOperationError(context.getNode(), error));
 		}
 	};
@@ -58,5 +63,5 @@ export async function startTrigger(
 	}
 	active = true;
 
-	return { closeFunction: async () => assistant.close() };
+	return { closeFunction: async () => stop() };
 }
