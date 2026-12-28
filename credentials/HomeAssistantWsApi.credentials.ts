@@ -39,6 +39,26 @@ export class HomeAssistantWsApi implements ICredentialType {
 			},
 			default: '',
 		},
+		{
+			displayName: 'Reconnect Delay (Seconds)',
+			name: 'reconnectDelay',
+			type: 'number',
+			typeOptions: {
+				minValue: 1,
+			},
+			default: 5,
+			description: 'How long triggers wait between attempts to reconnect to Home Assistant. They keep trying until it is back.',
+		},
+		{
+			displayName: 'Request Timeout (Seconds)',
+			name: 'requestTimeout',
+			type: 'number',
+			typeOptions: {
+				minValue: 1,
+			},
+			default: 30,
+			description: 'How long actions wait for Home Assistant to answer. Increase it if you call scripts or services that take longer to finish.',
+		},
 	];
 	documentationUrl = 'https://developers.home-assistant.io/docs/api/websocket';
 }

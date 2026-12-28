@@ -1,7 +1,6 @@
-import { INodeType, INodeTypeDescription, ITriggerFunctions, ITriggerResponse, NodeApiError, NodeConnectionType, NodeOperationError } from "n8n-workflow";
-import { HomeAssistant } from "./HomeAssistant";
-import { EventEmitter } from "ws";
+import { INodeType, INodeTypeDescription, ITriggerFunctions, ITriggerResponse, NodeConnectionType } from "n8n-workflow";
 import { load_device_options, load_entity_options, load_trigger_options } from "./loadOptions";
+import { startTrigger } from "./startTrigger";
 import { credentialTest }  from './cred';
 
 export class HomeAssistantWsTrigger implements INodeType {
@@ -112,117 +111,26 @@ export class HomeAssistantWsTrigger implements INodeType {
 
 
 	async trigger(this: ITriggerFunctions): Promise<ITriggerResponse> {
-
-		let assistant: HomeAssistant | undefined;
-		let emitter: EventEmitter | undefined;
-		let running = false;
-		const subscribeToEvents = async () => {
+		return await startTrigger(this, async (assistant, onEvent) => {
 			const resource = this.getNodeParameter('resource', null, {});
 
 			switch (resource) {
 				case 'state': {
 					const entityId = this.getNodeParameter('entityId', null, {});
-					emitter = await assistant!.subscribe_events('state_changed')
-					emitter?.on('event', async (event: any) => {
-						const data = event.data;
-						if (!entityId || data.entity_id == entityId) {
-							this.emit([
-								this.helpers.returnJsonArray([event])
-							]);
+					await assistant.subscribe_events('state_changed', (event) => {
+						if (!entityId || event.data.entity_id == entityId) {
+							onEvent(event);
 						}
-					})
-
-					emitter?.on('error', (error: any) => {
-						this.emitError(new NodeApiError(this.getNode(), error));
-					})
-
+					});
 					break;
 				}
 				case 'trigger': {
-						const triggerId = this.getNodeParameter('triggerId', null, {});
-						const deviceId = this.getNodeParameter('deviceId', null, {});
-						emitter = await assistant!.subscribe_trigger(deviceId as string, triggerId as string[])
-						emitter?.on('event', (event: any) => {
-							this.emit([
-								this.helpers.returnJsonArray([event])
-							]);
-						})
-						emitter?.on('error', (error: any) => {
-							this.emitError(new NodeApiError(this.getNode(), error));
-						})
-					}
+					const triggerId = this.getNodeParameter('triggerId', null, {});
+					const deviceId = this.getNodeParameter('deviceId', null, {});
+					await assistant.subscribe_trigger(deviceId as string, triggerId as string[], onEvent);
 					break;
-
+				}
 			}
-		};
-
-		const resubscribeAfterReconnect = async () => {
-			try {
-				// Clear old emitter listeners to avoid duplicates
-				emitter?.removeAllListeners();
-				await subscribeToEvents();
-			} catch (error) {
-				this.logger.error('Error resubscribing after reconnect:', error);
-				this.emitError(new NodeApiError(this.getNode(), error));
-			}
-		};
-
-		const startConsumer = async () => {
-			running = true;
-			const cred = await this.getCredentials('homeAssistantWsApi');
-			assistant = new HomeAssistant(cred.protocol, cred.host, cred.apiKey, this.logger)
-
-			await subscribeToEvents();
-
-			emitter?.on('error', (error: any) => {
-				stopConsumer();
-				this.emitError(new NodeOperationError(this.getNode(), error, {
-					message: error['message'] ?? 'Unknown error',
-					description: error['description'] ?? 'Unknown error'
-				}));
-			})
-
-			assistant.on('close', (code: number, reason: string) => {
-				this.logger.info(`HomeAssistant connection closed: ${code} - ${reason}`);
-			});
-
-			assistant.on('reconnecting', (attempt: number, delay: number) => {
-				this.logger.info(`HomeAssistant reconnecting... attempt ${attempt}, delay ${delay}ms`);
-			});
-
-			assistant.on('connected', () => {
-				this.logger.info('HomeAssistant reconnected successfully');
-				// Re-subscribe to events after reconnection
-				resubscribeAfterReconnect();
-			});
-
-			assistant.on('reconnect_failed', () => {
-				stopConsumer();
-				this.emitError(new NodeOperationError(this.getNode(), 'Connection could not be re-established after multiple attempts'));
-			});
-
-			return Promise.resolve(true);
-		}
-
-		async function stopConsumer() {
-			// remove all listeners so we dont trigger the unexpected closed error
-			await assistant?.removeAllWebSocketListeners();
-			await assistant?.close();
-			emitter?.removeAllListeners();
-			running = false;
-		}
-
-		async function manualTriggerFunction() {
-			if(!running){
-				await startConsumer();
-			}
-		}
-
-		await startConsumer();
-
-		return {
-			closeFunction: stopConsumer,
-			manualTriggerFunction: manualTriggerFunction,
-		}
+		});
 	}
 }

@@ -56,51 +56,56 @@ export class HomeAssistantWsGeneric implements INodeType {
 
 
 		const cred = await this.getCredentials('homeAssistantWsApi');
-		const assistant = new HomeAssistant(cred.protocol, cred.host, cred.apiKey, this.logger)
+		const assistant = new HomeAssistant(cred.protocol, cred.host, cred.apiKey, this.logger, {
+			requestTimeout: cred.requestTimeout,
+		})
 		const items = this.getInputData();
 
 		let results: INodeExecutionData[][] = [];
 
-		for (let i = 0; i < items.length; i++) {
-			const type = this.getNodeParameter('type', i, null)
+		try {
+			for (let i = 0; i < items.length; i++) {
+				const type = this.getNodeParameter('type', i, null)
 
-			if (!type) {
-				throw new NodeOperationError(this.getNode(), 'Type is required')
+				if (!type) {
+					throw new NodeOperationError(this.getNode(), 'Type is required')
+				}
+
+				const hasResponse = this.getNodeParameter('response', i, true)
+				const hasParameters = this.getNodeParameter('hasParameters', i, false)
+				const bodyParameters = this.getNodeParameter(
+					'bodyParameters.parameters',
+					i,
+					null,
+				);
+
+				const jsonBodyParameter = this.getNodeParameter('jsonBody', i, null) as string;
+
+				let queryParams: any = parseQueryParams(
+					this,
+					hasParameters as boolean,
+					bodyParameters,
+					jsonBodyParameter, {
+					itemIndex: i
+				});
+
+				if(hasResponse){
+					const result = await assistant.send_with_response<any>(
+						type as string,
+						d => Promise.resolve(d),
+						queryParams
+					)
+					results.push(this.helpers.returnJsonArray(result))
+				}else{
+					await assistant.send_no_response(type as string, queryParams)
+					results.push(this.helpers.returnJsonArray([]))
+				}
+
 			}
-
-			const hasResponse = this.getNodeParameter('response', i, true)
-			const hasParameters = this.getNodeParameter('hasParameters', i, false)
-			const bodyParameters = this.getNodeParameter(
-				'bodyParameters.parameters',
-				i,
-				null,
-			);
-
-			const jsonBodyParameter = this.getNodeParameter('jsonBody', i, null) as string;
-
-			let queryParams: any = parseQueryParams(
-				this,
-				hasParameters as boolean,
-				bodyParameters,
-				jsonBodyParameter, {
-				itemIndex: i
-			});
-
-			if(hasResponse){
-				const result = await assistant.send_with_response<any>(
-					type as string,
-					d => Promise.resolve(d),
-					queryParams
-				)
-				results.push(this.helpers.returnJsonArray(result))
-			}else{
-				await assistant.send_no_response(type as string, queryParams)
-				results.push(this.helpers.returnJsonArray([]))
-			}
-
+		} finally {
+			assistant.close();
 		}
 
-		await assistant.close();
 		return mapResults(this, items, results);
 
 	}

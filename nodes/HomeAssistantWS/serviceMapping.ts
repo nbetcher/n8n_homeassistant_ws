@@ -24,7 +24,7 @@ export async function getMappingColumns(
 
 		const assistant = new HomeAssistant(cred.protocol, cred.host, cred.apiKey, this.logger)
 
-		const service = await assistant.get_service_action(serviceDomainId, serviceId);
+		const service = await assistant.oneShot(a => a.get_service_action(serviceDomainId, serviceId));
 
 		if (!service) {
 			return Promise.resolve({

@@ -19,7 +19,7 @@ export async function homeAssistantWsApiTest(
 		})
 	}
 	const assistant = new HomeAssistant(credential.data.protocol, credential.data.host, credential.data.apiKey, this.logger)
-	await assistant.get_states()
+	await assistant.oneShot(a => a.get_states())
 	return Promise.resolve({
 		status: 'OK',
 		message: 'Connection successful',

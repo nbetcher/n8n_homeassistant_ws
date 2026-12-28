@@ -1,67 +1,231 @@
+import { Logger } from 'n8n-workflow';
+import { WebSocket } from 'ws';
 
+/** The connection failed, dropped or stopped responding. Trying again can work. */
+export class ConnectionError extends Error {}
 
-type Observer<T> = (value: T) => void;
+/** Home Assistant rejected the access token. Trying again cannot work. */
+export class AuthenticationError extends Error {}
 
-export class SocketConnection<T> {
-	close() {
-		this.isClosed = true;
-		this.observers = [];
-		this.rejectors.forEach(reject => reject(new Error('SocketConnection is closed')));
-		this.rejectors = [];
-	}
+type EventHandler = (event: any) => void;
 
-	private isReady: boolean = false;
-	private isClosed: boolean = false;
-	private isError: string | null = null;
+interface PendingRequest {
+	resolve: (result: any) => void;
+	reject: (error: Error) => void;
+	timer: NodeJS.Timeout;
+}
 
-	private observers: Observer<T>[] = [];
-	private rejectors: ((error: any) => void)[] = [];
+export const timing = {
+	/** Opening the socket. */
+	handshake: 10000,
+	/** From opening the socket until Home Assistant has started and can be used. */
+	ready: 45000,
+	/** After Home Assistant reports that it has started, integrations may still need a moment. */
+	settle: 10000,
+	/** Confirming a subscription. */
+	subscribe: 10000,
+	pingInterval: 30000,
+	pong: 10000,
+};
 
+/**
+ * One websocket to Home Assistant, from opening to closing. It is never reused: a reconnect creates a
+ * new one, so nothing that belongs to an old connection can affect the new one.
+ */
+export class SocketConnection {
+	/** Settles once Home Assistant can be used, or the connection failed before that. */
+	readonly ready: Promise<void>;
 
+	/** Resolves with the reason once the connection is gone. Never rejects. */
+	readonly closed: Promise<Error>;
 
-	constructor(private obj: T) {
+	private readonly ws: WebSocket;
+	private readonly pending = new Map<number, PendingRequest>();
+	private readonly subscriptions = new Map<number, EventHandler>();
+	private readonly readyTimer: NodeJS.Timeout;
+	private pingTimer?: NodeJS.Timeout;
+	private nextId = 1;
+	private failure?: Error;
+	private resolveReady!: () => void;
 
-	}
+	constructor(
+		url: string,
+		private readonly accessToken: string,
+		private readonly logger: Logger,
+	) {
+		this.logger.info(`connection to ${url}`);
+		this.ws = new WebSocket(url, { followRedirects: true, handshakeTimeout: timing.handshake });
 
-	get_unsafe(): Promise<T> {
-		return Promise.resolve(this.obj)
-	}
-
-	get(): Promise<T> {
-
-		if (this.isReady) {
-			return Promise.resolve(this.obj)
-		} else if (this.isClosed) {
-			return Promise.reject(new Error('SocketConnection is closed'));
-		} else if (this.isError) {
-			return Promise.reject(new Error(this.isError));
-		} else {
-
-			return new Promise((resolve, reject) => {
-				this.observers.push(resolve);
-				this.rejectors.push(reject);
+		this.closed = new Promise((resolve) => {
+			this.ws.on('close', (code: number, reason: Buffer) => {
+				this.logger.info(`WebSocket closed with code ${code}, reason: ${reason.toString()}`);
+				resolve(this.cleanUp(code));
 			});
+		});
+		this.ready = new Promise((resolve, reject) => {
+			this.resolveReady = resolve;
+			void this.closed.then(reject);
+		});
+		// Callers handle this when they use the connection. Nobody may be using it when it fails.
+		this.ready.catch(() => {});
+
+		// 'close' always follows 'error'.
+		this.ws.on('error', (error: Error) => {
+			this.failure ??= new ConnectionError(`The connection to Home Assistant failed: ${error.message}`);
+		});
+		this.ws.on('message', (data) => this.onMessage(data.toString()));
+
+		this.readyTimer = setTimeout(
+			() => this.fail(new ConnectionError('Home Assistant did not become ready in time')),
+			timing.ready,
+		);
+	}
+
+	/** Sends a command and waits for its result. */
+	request(type: string, params: object = {}, timeout: number, onEvent?: EventHandler): Promise<any> {
+		return new Promise((resolve, reject) => {
+			const id = this.send(type, params);
+			const timer = setTimeout(() => {
+				this.pending.delete(id);
+				reject(
+					new ConnectionError(`Home Assistant did not answer "${type}" within ${timeout / 1000} s`),
+				);
+			}, timeout);
+			this.pending.set(id, { resolve, reject, timer });
+			if (onEvent) {
+				this.subscriptions.set(id, onEvent);
+			}
+		});
+	}
+
+	/** Resolves once Home Assistant confirms the subscription. */
+	async subscribe(type: string, params: object, onEvent: EventHandler): Promise<void> {
+		await this.request(type, params, timing.subscribe, onEvent);
+	}
+
+	/** Sends a command without waiting for its result, and returns its id. */
+	send(type: string, params: object = {}): number {
+		if (this.ws.readyState !== WebSocket.OPEN) {
+			throw this.failure ?? new ConnectionError('The connection to Home Assistant is closed');
+		}
+		const id = this.nextId++;
+		this.logger.debug(`send ${id} ${type}`);
+		this.ws.send(JSON.stringify({ type, id, ...params }));
+		return id;
+	}
+
+	/** Drops the connection because of an error. */
+	fail(error: Error): void {
+		this.failure ??= error;
+		this.ws.terminate();
+	}
+
+	close(): void {
+		this.failure ??= new ConnectionError('The connection to Home Assistant was closed');
+		this.subscriptions.clear();
+		clearInterval(this.pingTimer);
+		if (this.ws.readyState === WebSocket.OPEN) {
+			this.ws.close();
+		} else {
+			this.ws.terminate();
 		}
 	}
 
-	then<TResult1 = T>(observer: ((value: T) => TResult1 | PromiseLike<TResult1>)): Promise<TResult1> {
-		return this.get().then(observer)
+	private cleanUp(code: number): Error {
+		const reason =
+			this.failure ??
+			new ConnectionError(`The connection to Home Assistant was lost (code ${code})`);
+		clearTimeout(this.readyTimer);
+		clearInterval(this.pingTimer);
+		this.subscriptions.clear();
+		for (const { reject, timer } of this.pending.values()) {
+			clearTimeout(timer);
+			reject(reason);
+		}
+		this.pending.clear();
+		return reason;
 	}
 
+	private onMessage(text: string): void {
+		let message: any;
+		try {
+			message = JSON.parse(text);
+		} catch {
+			this.fail(new ConnectionError('Home Assistant sent an unreadable message'));
+			return;
+		}
 
-
-	ready() {
-		this.isReady = true;
-		this.observers.forEach(observer => observer(this.obj));
-		this.observers = [];
-		this.rejectors = [];
+		switch (message.type) {
+			case 'auth_required':
+				this.ws.send(JSON.stringify({ type: 'auth', access_token: this.accessToken }));
+				break;
+			case 'auth_ok':
+				this.waitUntilRunning().then(
+					() => this.onReady(),
+					(error) => this.fail(error),
+				);
+				break;
+			case 'auth_invalid':
+				this.fail(new AuthenticationError(`Home Assistant rejected the API key: ${message.message}`));
+				break;
+			case 'event':
+				this.subscriptions.get(message.id)?.(message.event);
+				break;
+			case 'result':
+			case 'pong':
+				this.onResult(message);
+				break;
+		}
 	}
 
-	error(error: string) {
-		this.isError = error
-		this.rejectors.forEach(observer => observer(new Error(error)));
-		this.observers = [];
-		this.rejectors = [];
+	private onResult(message: any): void {
+		const request = this.pending.get(message.id);
+		if (!request) {
+			return;
+		}
+		this.pending.delete(message.id);
+		clearTimeout(request.timer);
+		if (message.success === false) {
+			this.subscriptions.delete(message.id);
+			const { code, message: text } = message.error ?? {};
+			request.reject(Object.assign(new Error(text ?? 'Unknown Home Assistant error'), { code }));
+		} else {
+			request.resolve(message.result);
+		}
 	}
 
+	/** Home Assistant accepts connections before it has finished starting. */
+	private async waitUntilRunning(): Promise<void> {
+		if (await this.isRunning()) {
+			return;
+		}
+		this.logger.info('Home Assistant is still starting, waiting for it');
+		await new Promise<void>((resolve, reject) => {
+			this.subscribe('subscribe_events', { event_type: 'homeassistant_started' }, () => resolve())
+				// It may have finished just before the subscription was active.
+				.then(async () => ((await this.isRunning()) ? resolve() : undefined))
+				.catch(reject);
+		});
+		await new Promise((resolve) => setTimeout(resolve, timing.settle));
+	}
+
+	private async isRunning(): Promise<boolean> {
+		const config = await this.request('get_config', {}, timing.ready);
+		return String(config.state).trim().toUpperCase() === 'RUNNING';
+	}
+
+	private onReady(): void {
+		if (this.ws.readyState !== WebSocket.OPEN) {
+			return;
+		}
+		clearTimeout(this.readyTimer);
+		this.pingTimer = setInterval(() => {
+			this.ping().catch((error) => this.fail(error));
+		}, timing.pingInterval);
+		this.resolveReady();
+	}
+
+	private async ping(): Promise<void> {
+		await this.request('ping', {}, timing.pong);
+	}
 }

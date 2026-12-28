@@ -100,6 +100,13 @@ Subscribe to any WebSocket event type not covered by the main trigger node.
 
 Refer to [Core Home Assistant Docs](https://docs.n8n.io/integrations/builtin/credentials/homeassistant/) for the Credentials
 
+Two more settings control how the nodes deal with an unavailable Home Assistant:
+
+- **Reconnect Delay** (default 5 seconds): how long triggers wait between attempts to reconnect. They keep trying until Home Assistant is back, also when the workflow was activated while it was down.
+- **Request Timeout** (default 30 seconds): how long actions wait for an answer. If there is none, or the connection is lost, the node fails with an error. Actions are not repeated automatically, because Home Assistant may already have carried them out. Increase the timeout if you call scripts or services that take longer to finish.
+
+Active workflows use changed settings after they are activated again, or after n8n restarts.
+
 
 ## Resources
 

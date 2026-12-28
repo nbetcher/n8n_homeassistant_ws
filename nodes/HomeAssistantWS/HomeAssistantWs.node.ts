@@ -148,43 +148,46 @@ export class HomeAssistantWs implements INodeType {
 		const items = this.getInputData();
 
 		const cred = await this.getCredentials('homeAssistantWsApi');
-		const assistant = new HomeAssistant(cred.protocol, cred.host, cred.apiKey, this.logger)
+		const assistant = new HomeAssistant(cred.protocol, cred.host, cred.apiKey, this.logger, {
+			requestTimeout: cred.requestTimeout,
+		})
 
 		let resultData: INodeExecutionData[][] = [];
 
 		const resource = this.getNodeParameter('resource', 0); // all resources are the same
 
 
-		switch (resource) {
-			case 'area':
-				resultData = await executeAreaOperation(this, assistant, items);
-				break;
-			case 'entity':
-				resultData = await executeEntityOperation(this, assistant, items);
-				break;
-			case 'device':
-				resultData = await executeDeviceOperation(this, assistant, items);
-				break;
-			case 'category':
-				resultData = await executeCategoryOperations(this, assistant, items);
-				break;
-			case 'config':
-				resultData = await executeConfigOperations(this, assistant, items);
-				break;
-			case 'state':
-				resultData = await executeStateOperation(this, assistant, items);
-				break;
-			case 'serviceAction':
-				resultData = await executeServiceActionOperation(this, assistant, items);
-				break;
-			case 'logbook':
-				resultData = await executeLogbookOperation(this, assistant, items);
-				break;
+		try {
+			switch (resource) {
+				case 'area':
+					resultData = await executeAreaOperation(this, assistant, items);
+					break;
+				case 'entity':
+					resultData = await executeEntityOperation(this, assistant, items);
+					break;
+				case 'device':
+					resultData = await executeDeviceOperation(this, assistant, items);
+					break;
+				case 'category':
+					resultData = await executeCategoryOperations(this, assistant, items);
+					break;
+				case 'config':
+					resultData = await executeConfigOperations(this, assistant, items);
+					break;
+				case 'state':
+					resultData = await executeStateOperation(this, assistant, items);
+					break;
+				case 'serviceAction':
+					resultData = await executeServiceActionOperation(this, assistant, items);
+					break;
+				case 'logbook':
+					resultData = await executeLogbookOperation(this, assistant, items);
+					break;
+			}
+		} finally {
+			assistant.close();
 		}
 
-
-
-		assistant.close();
 		return resultData;
 
 	}

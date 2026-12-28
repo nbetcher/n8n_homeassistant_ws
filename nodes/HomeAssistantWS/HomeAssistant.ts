@@ -1,5 +1,5 @@
+import { EventEmitter } from 'events';
 import { CredentialInformation, Logger } from "n8n-workflow";
-import { EventEmitter, WebSocket } from 'ws';
 
 
 import { Area } from "./model/Area";
@@ -8,65 +8,96 @@ import { Device } from "./model/Device";
 import { Entity } from "./model/Entity";
 import { State } from "./model/State";
 import { Trigger } from "./model/Trigger";
-import { SocketConnection } from "./SocketConnection";
+import { AuthenticationError, SocketConnection } from "./SocketConnection";
 
 
 import { ServiceAction } from "./model/ServiceAction";
 
-export class CommandCounter {
-	private cmd = 1;
-	get(): number {
-		return this.cmd++;
-	}
-	reset(): void {
-		this.cmd = 1;
-	}
+interface HomeAssistantOptions {
+	/** Seconds between attempts to reconnect. Without it, a lost connection is not restored. */
+	reconnectDelay?: unknown;
+	/** Seconds to wait for the result of a command. */
+	requestTimeout?: unknown;
 }
 
-enum MessageType {
-	RESULT = 'result',
-	RESULT_WITH_ERROR = 'result_error',
-	EVENT = 'event',
-	AUTH_REQUIRED = 'auth_required',
-	AUTH_OK = 'auth_ok',
-	ERROR = 'error',
-	PING = 'ping',
-	PONG = 'pong',
+/** Credentials saved before a setting existed do not have it, and n8n does not enforce its minimum. */
+function toMilliseconds(seconds: unknown, defaultSeconds: number): number {
+	return Math.max(1, Number(seconds) || defaultSeconds) * 1000;
 }
 
+/**
+ * A client for Home Assistant.
+ *
+ * Emits 'connected' whenever a connection is ready, including the first one, and 'rejected' when Home
+ * Assistant does not accept the API key, which ends the attempts to reconnect.
+ */
 export class HomeAssistant extends EventEmitter {
 
-	oneShot<T>(callback: (a: HomeAssistant) => Promise<T>): Promise<T> {
-		const result = callback(this)
-			.then(x => {
-				this.close();
-				return x
-			})
-		return result;
+	private connection: SocketConnection;
+	private readonly requestTimeout: number;
+	private reconnectTimer?: NodeJS.Timeout;
+	private stopped = false;
+
+	constructor(
+		private protocol: CredentialInformation,
+		private host: CredentialInformation,
+		private apiKey: CredentialInformation,
+		private logger: Logger,
+		private options: HomeAssistantOptions = {},
+	) {
+		super();
+		this.requestTimeout = toMilliseconds(options.requestTimeout, 30);
+		this.connection = this.connect();
 	}
 
-	private cmd = new CommandCounter();
-	private ws: SocketConnection<WebSocket>;
-	private reconnectAttempts = 0;
-	private maxReconnectAttempts = 10;
-	private reconnectTimeoutId: NodeJS.Timeout | null = null;
-	private isReconnecting = false;
-	private shouldReconnect = true;
-	private hasConnectedOnce = false;
-	private lastConnectionError: Error | null = null;
+	async oneShot<T>(callback: (a: HomeAssistant) => Promise<T>): Promise<T> {
+		try {
+			return await callback(this);
+		} finally {
+			this.close();
+		}
+	}
 
-	// Ping-pong mechanism for connection health
-	private pingIntervalId: NodeJS.Timeout | null = null;
-	private pongTimeoutId: NodeJS.Timeout | null = null;
-	private pingInterval = 30000; // 30 seconds
-	private pongTimeout = 10000; // 10 seconds to wait for pong
-	private lastPongReceived = Date.now();
+	/** Settles when the current attempt to connect does. */
+	waitForConnection(): Promise<void> {
+		return this.connection.ready;
+	}
 
-	private callbacks: Map<number, (type: MessageType, data: any) => void> = new Map();
+	/** Drops a connection that is of no use, so that a new one is made. */
+	reconnect(reason: Error): void {
+		this.connection.fail(reason);
+	}
 
-	constructor(private protocol: CredentialInformation, private host: CredentialInformation, private apiKey: CredentialInformation, private logger: Logger) {
-		super();
-		this.ws = this.get_authenticated_ws();
+	close(): void {
+		this.stopped = true;
+		clearTimeout(this.reconnectTimer);
+		this.connection.close();
+	}
+
+	private connect(): SocketConnection {
+		const url = this.protocol + '://' + this.host + '/api/websocket';
+		const connection = new SocketConnection(url, String(this.apiKey), this.logger);
+		connection.ready.then(() => this.emit('connected'), () => {});
+		void connection.closed.then(reason => this.onClosed(reason));
+		return connection;
+	}
+
+	private onClosed(reason: Error): void {
+		if (this.stopped || this.options.reconnectDelay === undefined) {
+			return;
+		}
+		if (reason instanceof AuthenticationError) {
+			// Repeating this could make Home Assistant ban our address
+			this.stopped = true;
+			this.logger.error(reason.message);
+			this.emit('rejected', reason);
+			return;
+		}
+		const delay = toMilliseconds(this.options.reconnectDelay, 5);
+		this.logger.warn(`${reason.message}. Reconnecting in ${delay / 1000} s`);
+		this.reconnectTimer = setTimeout(() => {
+			this.connection = this.connect();
+		}, delay);
 	}
 
 	get_logbook(
@@ -189,72 +220,10 @@ export class HomeAssistant extends EventEmitter {
 		return this.get_system_config().then(config => config.components)
 	}
 
-	get_system_config(unsafe?: boolean): Promise<Config> {
+	get_system_config(): Promise<Config> {
 		return this.send_with_single_response('get_config', (data: any) => {
 			return Promise.resolve(Config.fromJSON(data))
-		}, undefined, unsafe)
-	}
-
-	/**
-	 * Wait for Home Assistant to be fully started and ready.
-	 * Checks config.state === "running", if not waits for homeassistant_started event.
-	 * @param timeout - Maximum time to wait in milliseconds (default 10000ms)
-	 * @throws Error if timeout is reached or config check fails
-	 */
-	async waitForReady(timeout = 10000): Promise<void> {
-		const config = await this.get_system_config(true);
-
-		//if (config.components.indexOf("automation") > -1) {
-		if (config.state.trim().toUpperCase() === 'RUNNING') {
-			this.logger.info('Automation is ready');
-			return;
-		}
-
-		this.logger.info(`Home Assistant not ready yet (state: ${config.state}), waiting for homeassistant_started event...`);
-
-		return new Promise<void>((resolve, reject) => {
-			let resolved = false;
-			let eventEmitter: EventEmitter | undefined;
-
-			const cleanup = () => {
-				if (eventEmitter) {
-					eventEmitter.removeAllListeners();
-				}
-			};
-
-			const done = (error?: Error) => {
-				if (!resolved) {
-					resolved = true;
-					cleanup();
-					if (error) {
-						reject(error);
-					} else {
-						resolve();
-					}
-				}
-			};
-
-			// Set up timeout
-			const timeoutId = setTimeout(() => {
-				this.logger.error(`Timeout waiting for Home Assistant to be ready after ${timeout}ms`);
-				done(new Error(`Home Assistant not ready after ${timeout}ms`));
-			}, timeout);
-
-			// Subscribe to homeassistant_started event
-			this.subscribe_events('homeassistant_started', true).then(emitter => {
-				eventEmitter = emitter;
-				emitter.on('event', (x, id) => {
-					this.logger.info(`Received homeassistant_started event, Home Assistant is ready: ${JSON.stringify(x)}`);
-					clearTimeout(timeoutId);
-					this.unsubscribe_events(id)
-					setTimeout(done, 10000)
-				});
-			}).catch(error => {
-				this.logger.error('Failed to subscribe to homeassistant_started event:', error);
-				clearTimeout(timeoutId);
-				done(error);
-			});
-		});
+		})
 	}
 
 	get_all_devices(): Promise<Device[]> {
@@ -292,11 +261,11 @@ export class HomeAssistant extends EventEmitter {
 		}, { device_id: deviceId })
 	}
 
-	subscribe_trigger_mapped(device_id: string, triggers: Trigger[]): Promise<EventEmitter> {
-		return this.subscribe_generic('subscribe_trigger', { trigger: triggers })
+	subscribe_trigger_mapped(triggers: Trigger[], onEvent: (event: any) => void): Promise<void> {
+		return this.subscribe_generic('subscribe_trigger', { trigger: triggers }, onEvent)
 	}
 
-	async subscribe_trigger(device_id: string, trigger: string[]): Promise<EventEmitter> {
+	async subscribe_trigger(device_id: string, trigger: string[], onEvent: (event: any) => void): Promise<void> {
 		const triggers = await this.get_triggers_for_device(device_id)
 
 
@@ -304,63 +273,20 @@ export class HomeAssistant extends EventEmitter {
 
 
 		if (triggerArray.length <= 0) {
-			return Promise.reject("trigger not found")
+			throw new Error("trigger not found")
 		} else {
-			return this.subscribe_trigger_mapped(device_id, triggerArray)
+			return this.subscribe_trigger_mapped(triggerArray, onEvent)
 		}
 	}
 
-	unsubscribe_events(subscription_id: number, unsafe?: boolean) {
-		let eventualId: Promise<number>
-		if (unsafe) {
-			eventualId = Promise.resolve(this.cmd.get())
-		} else {
-			eventualId = this.ws.then(_ => this.cmd.get())
-		}
-
-		return eventualId.then(nextId => {
-			return this.send(nextId, "unsubscribe_events", { "subscription": subscription_id }, unsafe)
-		})
+	async subscribe_generic(type: string, params: any, onEvent: (event: any) => void): Promise<void> {
+		const connection = this.connection;
+		await connection.ready;
+		await connection.subscribe(type, params, onEvent);
 	}
 
-	subscribe_generic(type: string, params: any, unsafe?: boolean): Promise<EventEmitter> {
-		const emitter = new EventEmitter();
-
-		let eventualId: Promise<number>
-		if (unsafe) {
-			eventualId = Promise.resolve(this.cmd.get())
-		} else {
-			eventualId = this.ws.then(_ => this.cmd.get())
-		}
-
-		return eventualId.then(id => {
-
-			this.callbacks.set(id, (type: MessageType, data: any) => {
-
-				if (type == MessageType.RESULT) {
-					if (!data['success']) {
-						emitter.emit('error', data['error'], id)
-						this.callbacks.delete(id)
-					} else {
-						emitter.emit(MessageType.RESULT, data['result'], id);
-					}
-
-				} else if (type == MessageType.EVENT) {
-					emitter.emit(MessageType.EVENT, data['event'], id);
-				} else if (type == MessageType.ERROR || type == MessageType.RESULT_WITH_ERROR) {
-					emitter.emit(MessageType.ERROR, data, id);
-				}
-			});
-
-			return this.send(id, type, params, unsafe).then(() => {
-				return emitter
-			})
-
-		})
-	}
-
-	subscribe_events(type: string, unsafe?: boolean): Promise<EventEmitter> {
-		return this.subscribe_generic("subscribe_events", { event_type: type }, unsafe)
+	subscribe_events(type: string, onEvent: (event: any) => void): Promise<void> {
+		return this.subscribe_generic("subscribe_events", { event_type: type }, onEvent)
 	}
 
 	call_service(domain: string, service: string, attributes: any, response: boolean): Promise<any> {
@@ -406,330 +332,20 @@ export class HomeAssistant extends EventEmitter {
 	}
 
 
-
-	private get_authenticated_ws(): SocketConnection<WebSocket> {
-		const url = this.protocol + '://' + this.host + '/api/websocket';
-		const ws = new WebSocket(url, {
-			followRedirects: true,
-		});
-
-		this.logger.info(`connection to ${url}`)
-		const socket = new SocketConnection(ws)
-		ws.on('message', (event: MessageEvent) => {
-			const data = JSON.parse(event.toString());
-			if (data['type'] == 'auth_required') {
-				ws.send(JSON.stringify({
-					type: 'auth',
-					access_token: this.apiKey,
-				}));
-			} else if (data['type'] == 'auth_ok') {
-				this.isReconnecting = false;
-
-
-				// Wait for HA to be fully started before emitting 'connected'
-				this.waitForReady().then(() => {
-					// Only reset reconnection attempts after HA is fully ready
-					this.reconnectAttempts = 0;
-					this.hasConnectedOnce = true;
-					this.emit('connected');
-					// Start ping-pong mechanism
-					this.startPingPong();
-					// Mark socket as ready so we can send commands
-					socket.ready();
-				}).catch(error => {
-					this.logger.error('Home Assistant not ready, closing connection to retry:', error);
-					this.emit('error', data);
-					socket.error(error)
-					ws.close();
-				});
-			} else if (data['type'] == 'auth_invalid') {
-				this.logger.error('authentication invalid', data);
-				socket.error(data.message)
-				this.emit('error', data);
-			} else if (data['type'] == 'pong') {
-				// Handle pong response
-				this.handlePongReceived(data);
-			} else {
-				const id = data['id']
-				const type = data['type']
-				const callback = this.callbacks.get(id)
-
-				if (callback) {
-					callback(type, data)
-				}
-			}
-		});
-
-		ws.on('error', (error: any) => {
-			this.logger.error('WebSocket error', error);
-			this.lastConnectionError = error;
-
-			// If we haven't connected successfully yet, this is likely a config error
-			// (wrong protocol, invalid host, etc.) - don't retry
-			if (!this.hasConnectedOnce) {
-				this.logger.error('this is the first connect, fail out');
-				this.shouldReconnect = false;
-				socket.error(error)
-				ws.close()
-				this.emit('error', error);
-				//return;
-			} else {
-
-				// After successful connection, only emit if not reconnecting
-				if (!this.shouldReconnect) {
-					this.emit('error', error);
-				}
-			}
-
-		});
-
-		ws.on('close', (code: number, reason: Buffer) => {
-			this.logger.info(`WebSocket closed with code ${code}, reason: ${reason.toString()}`);
-			this.stopPingPong();
-
-			if (this.shouldReconnect) {
-				// Don't emit close - we're going to try reconnecting
-				this.attemptReconnect();
-			} else {
-				// Only emit close when we're done (intentional shutdown)
-				this.emit('close', code, reason.toString());
-			}
-		});
-
-		return socket;
-	}
-
 	send_with_response<T>(type: string, mapping: (data: any) => Promise<T>, params?: any): Promise<T> {
 		return this.send_with_single_response(type, mapping, params)
 	}
 
-
-	private send_with_single_response<T>(type: string, mapping: (data: any) => Promise<T>, params?: any, unsafe?: boolean): Promise<T> {
-
-		let eventualId: Promise<number>
-		if (unsafe) {
-			eventualId = Promise.resolve(this.cmd.get())
-		} else {
-			eventualId = this.ws.then(_ => this.cmd.get())
-		}
-
-		return eventualId.then(id => {
-
-			const promise = new Promise<T>((resolve, reject) => {
-				this.callbacks.set(id, (type: MessageType, data: any) => {
-					try {
-						this.callbacks.delete(id);
-						if (type == MessageType.RESULT) {
-							const result = data['result']
-							const error = data['error']
-							if (error) {
-								reject(error);
-							} else {
-								const mappedResult = mapping(result)
-								if (mappedResult) {
-									mappedResult.then(r => resolve(r))
-								} else {
-									reject(new Error("No result returned from mapping function"))
-								}
-							}
-						} else if (type == MessageType.ERROR) {
-							reject(data);
-						}
-					} catch (e) {
-						reject(e)
-					}
-				});
-			});
-
-			this.logger.info(`send with single response unsafe: ${unsafe}`)
-			return this.send(id, type, params, unsafe).then(() => {
-				return promise
-			})
-
-		})
-
+	private async send_with_single_response<T>(type: string, mapping: (data: any) => Promise<T>, params?: any): Promise<T> {
+		const connection = this.connection;
+		await connection.ready;
+		return await mapping(await connection.request(type, params, this.requestTimeout));
 	}
 
-	send_no_response(type: string, params?: any): Promise<void> {
-		return this.send(this.cmd.get(), type, params)
-	}
-
-	private send(id: number, type: string, params?: any, unsafe?: boolean): Promise<void> {
-
-		const jsonString = JSON.stringify({
-			type: type,
-			id: id,
-			...params
-		})
-		this.logger.info(`send ${id} ${type} ${jsonString}`);
-
-		if (unsafe) {
-			return this.ws.get_unsafe().then(ws => {
-				this.logger.info(`sending unsage message ${id}...`)
-				ws.send(jsonString)
-			})
-		} else {
-
-			return this.ws.then(ws => {
-				ws.send(jsonString)
-			})
-		}
-	}
-
-	onWebSocket(event: string, listener: (this: WebSocket, ...args: any[]) => void): Promise<WebSocket> {
-		return this.ws.then(ws => ws.on(event, listener))
-	}
-
-	removeAllWebSocketListeners(): Promise<WebSocket> {
-		return this.ws.then(ws => ws.removeAllListeners())
-	}
-
-	private attemptReconnect(): void {
-		if (this.isReconnecting || !this.shouldReconnect) {
-			return;
-		}
-
-		this.isReconnecting = true;
-		this.reconnectAttempts++;
-
-		if (this.reconnectAttempts > this.maxReconnectAttempts) {
-			this.logger.error(`Max reconnection attempts (${this.maxReconnectAttempts}) reached. Giving up.`);
-			this.shouldReconnect = false;  // Prevent further attempts
-			this.isReconnecting = false;
-			this.emit('reconnect_failed', this.lastConnectionError);
-			this.emit('close', 1006, 'Reconnection failed');  // 1006 = abnormal closure
-			return;
-		}
-
-		// Exponential backoff: 1s, 2s, 4s, 8s, 16s, 32s, 60s, 60s, 60s, 60s
-		const delay = Math.min(Math.pow(2, this.reconnectAttempts - 1) * 1000, 60000);
-
-		this.logger.info(`Attempting to reconnect in ${delay}ms (attempt ${this.reconnectAttempts}/${this.maxReconnectAttempts})`);
-		this.emit('reconnecting', this.reconnectAttempts, delay);
-
-		this.reconnectTimeoutId = setTimeout(() => {
-			try {
-				// Stop ping-pong before reconnecting
-				this.stopPingPong();
-
-				// Close the old connection cleanly
-				this.ws.close();
-				// Reset command counter for new connection
-				this.cmd.reset();
-				// Create a new connection
-				this.ws = this.get_authenticated_ws();
-				// Reset flag so close handler can trigger retry if this connection fails
-				this.isReconnecting = false;
-				this.logger.info(`Reconnection attempt ${this.reconnectAttempts} initiated`);
-			} catch (error) {
-				this.logger.error('Error during reconnection attempt:', error);
-				this.isReconnecting = false;
-				// Try again
-				this.attemptReconnect();
-			}
-		}, delay);
-	}
-
-	public stopReconnecting(): void {
-		this.shouldReconnect = false;
-		if (this.reconnectTimeoutId) {
-			clearTimeout(this.reconnectTimeoutId);
-			this.reconnectTimeoutId = null;
-		}
-		this.isReconnecting = false;
-	}
-
-	private startPingPong(): void {
-		// Clear any existing ping interval
-		this.stopPingPong();
-
-		this.lastPongReceived = Date.now();
-		this.logger.info('Starting ping-pong mechanism');
-
-		this.pingIntervalId = setInterval(() => {
-			this.sendPing();
-		}, this.pingInterval);
-	}
-
-	private stopPingPong(): void {
-		if (this.pingIntervalId) {
-			clearInterval(this.pingIntervalId);
-			this.pingIntervalId = null;
-		}
-		if (this.pongTimeoutId) {
-			clearTimeout(this.pongTimeoutId);
-			this.pongTimeoutId = null;
-		}
-	}
-
-	private sendPing(): void {
-		const pingId = this.cmd.get();
-		const pingMessage = {
-			type: 'ping',
-			id: pingId
-		};
-
-		this.logger.debug(`Sending ping ${pingId}`);
-
-		this.ws.then(ws => {
-			ws.send(JSON.stringify(pingMessage));
-		}).catch(error => {
-			this.logger.error('Failed to send ping:', error);
-		});
-
-		// Set timeout to wait for pong
-		this.pongTimeoutId = setTimeout(() => {
-			this.logger.warn(`Pong timeout for ping ${pingId}`);
-			this.handlePongTimeout();
-		}, this.pongTimeout);
-	}
-
-	private handlePongReceived(data: any): void {
-		const pongId = data.id;
-		this.lastPongReceived = Date.now();
-
-		this.logger.debug(`Received pong ${pongId}`);
-
-		// Clear the pong timeout since we received a response
-		if (this.pongTimeoutId) {
-			clearTimeout(this.pongTimeoutId);
-			this.pongTimeoutId = null;
-		}
-	}
-
-	private handlePongTimeout(): void {
-		this.logger.error('Ping-pong timeout - connection may be dead');
-		this.stopPingPong();
-
-		// Emit an event to notify listeners about connection health issues
-		this.emit('ping_timeout');
-
-		// Optionally trigger a reconnection if the connection seems dead
-		if (this.shouldReconnect && !this.isReconnecting) {
-			this.logger.info('Triggering reconnection due to ping timeout');
-			this.attemptReconnect();
-		}
-	}
-
-	public getConnectionHealth(): { lastPongReceived: number, timeSinceLastPong: number, isHealthy: boolean } {
-		const now = Date.now();
-		const timeSinceLastPong = now - this.lastPongReceived;
-		const maxHealthyInterval = this.pingInterval + this.pongTimeout;
-
-		return {
-			lastPongReceived: this.lastPongReceived,
-			timeSinceLastPong,
-			isHealthy: timeSinceLastPong < maxHealthyInterval
-		};
-	}
-
-	close(): Promise<void> {
-		this.stopReconnecting();
-		this.stopPingPong();
-		return this.ws.then(ws => {
-			this.ws.close();
-			ws.close();
-		});
+	async send_no_response(type: string, params?: any): Promise<void> {
+		const connection = this.connection;
+		await connection.ready;
+		connection.send(type, params);
 	}
 
 }
