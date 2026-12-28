@@ -1,6 +1,6 @@
 name: build
 run-name: build
-on: [push]
+on: [push, pull_request]
 jobs:
   build-and-check:
     runs-on: ubuntu-latest
@@ -10,5 +10,6 @@ jobs:
         with:
           node-version: '24'
       - run: npm ci
-      - run: npm run build
+      - run: npm run lint
+      # Builds first, through the pretest script.
       - run: npm test

@@ -1,5 +1,5 @@
 {
-	"node": "n8n-nodes-base.HomeAssistantWsTrigger",
+	"node": "n8n-nodes-homeassistantws.homeAssistantWsTrigger",
 	"nodeVersion": "1.0",
 	"codexVersion": "1.0",
 	"categories": [
@@ -8,12 +8,12 @@
 	"resources": {
 		"credentialDocumentation": [
 			{
-				"url": ""
+				"url": "https://docs.n8n.io/integrations/builtin/credentials/homeassistant/"
 			}
 		],
 		"primaryDocumentation": [
 			{
-				"url": ""
+				"url": "https://developers.home-assistant.io/docs/api/websocket"
 			}
 		]
 	}
