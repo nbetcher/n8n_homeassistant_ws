@@ -1,19 +1,18 @@
 {
-  "name": "n8n-nodes-homeassistantws",
+  "name": "n8n-nodes-ha-websockets",
   "version": "1.1.0",
   "description": "Connect to Home Assistant through WebSockets",
   "keywords": [
     "n8n-community-node-package"
   ],
   "license": "MIT",
-  "homepage": "",
+  "homepage": "https://github.com/nbetcher/n8n_homeassistant_ws#readme",
   "author": {
-    "name": "Samuel Leisering",
-    "email": "samuel@sleisering.de"
+    "name": "Nick Betcher"
   },
   "repository": {
     "type": "git",
-    "url": "https://github.com/Simiil/n8n_homeassistant_ws.git"
+    "url": "https://github.com/nbetcher/n8n_homeassistant_ws.git"
   },
   "engines": {
     "node": ">=20.15"

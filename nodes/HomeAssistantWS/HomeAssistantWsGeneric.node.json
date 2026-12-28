@@ -1,5 +1,5 @@
 {
-	"node": "n8n-nodes-homeassistantws.homeAssistantWsGeneric",
+	"node": "n8n-nodes-ha-websockets.homeAssistantWsGeneric",
 	"nodeVersion": "1.0",
 	"codexVersion": "1.0",
 	"categories": [

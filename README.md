@@ -1,8 +1,10 @@
 ![Banner image](https://user-images.githubusercontent.com/10284570/173569848-c624317f-42b1-45a6-ab09-f0ea3c247648.png)
 
-# n8n-nodes-homeassistantws
+# n8n-nodes-ha-websockets
 
 This is an n8n community node. It lets you use the Home Assistant Websocket API in your n8n workflows.
+
+Forked from [Simiil/n8n_homeassistant_ws](https://github.com/Simiil/n8n_homeassistant_ws).
 
 Home Assistant is an open source Smart Home Automation Platform.
 
@@ -16,7 +18,9 @@ Home Assistant is an open source Smart Home Automation Platform.
 
 ## Installation
 
-Follow the [installation guide](https://docs.n8n.io/integrations/community-nodes/installation/) in the n8n community nodes documentation.
+Follow the [installation guide](https://docs.n8n.io/integrations/community-nodes/installation/) in the n8n community nodes documentation. The package name is `n8n-nodes-ha-websockets`.
+
+n8n identifies a node by the name of its package. Workflows built with the nodes of the upstream package do not pick up the nodes of this one: add the nodes from this package and copy the settings over. Credentials can be reused.
 
 ## Comparison to the core Home Assistant nodes
 
@@ -128,6 +132,7 @@ Active workflows use changed settings after they are activated again, or after n
 
 ## Version history
 * 1.1.0
+  * First release of this fork, under the package name `n8n-nodes-ha-websockets`.
   * Triggers stay connected when Home Assistant restarts, and keep trying while it is down. See [Credentials](#credentials) for the new Reconnect Delay and Request Timeout settings.
   * A node with several input items sends all results to its one output, each linked to its input item. Before, only the results of the first item reached the next node. Use **Execute Once** in the node settings if you want the result a single time.
   * The Protocol setting now defaults to `ws`, which matches the default host and what credentials used before the setting existed. Choose `wss` for HTTPS.
