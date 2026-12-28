@@ -22,13 +22,18 @@ export class HomeAssistantWsApi implements ICredentialType {
 					value: 'ws',
 				},
 			],
-			default: 'wss',
+			// ws matches the default host below, which is Home Assistant's own unencrypted port. It is also
+			// what credentials used before this setting existed, and n8n gives those the default.
+			default: 'ws',
+			description: 'Use wss when Home Assistant is reached over HTTPS, for example through a reverse proxy',
 		},
 		{
 			displayName: 'Host',
 			name: 'host',
 			type: 'string',
 			default: 'homeassistant.local:8123',
+			placeholder: 'homeassistant.local:8123',
+			description: 'Host name and port, without http:// or a path',
 		},
 		{
 			displayName: 'API Key',
