@@ -54,6 +54,12 @@ class FakeHomeAssistant {
 	ignore = new Set();
 	refuse = new Set();
 	drop = new Set();
+	/** The parameters of the last command of each type. */
+	received = {};
+	/** Refuses the commands this returns true for. */
+	refuseWhen = () => false;
+	/** Milliseconds to wait before answering. */
+	latency = 0;
 	port = 0;
 
 	async up() {
@@ -88,7 +94,9 @@ class FakeHomeAssistant {
 		client.send('{"type":"auth_required"}');
 		client.on('message', (data) => {
 			const { type, id, ...params } = JSON.parse(data);
-			const reply = (message) => client.send(JSON.stringify({ id, ...message }));
+			const send = (message) => client.send(JSON.stringify({ id, ...message }));
+			const reply = (message) => (this.latency ? setTimeout(send, this.latency, message) : send(message));
+			this.received[type] = params;
 			if (client.silent || this.ignore.has(type)) return;
 			if (this.drop.has(type)) return client.terminate();
 			if (type === 'auth') {
@@ -97,7 +105,7 @@ class FakeHomeAssistant {
 				return client.close();
 			}
 			if (type === 'ping') return reply({ type: 'pong' });
-			if (this.refuse.has(type)) {
+			if (this.refuse.has(type) || this.refuseWhen(type, params)) {
 				return reply({ type: 'result', success: false, error: { code: 'no', message: 'Refused' } });
 			}
 			if (type === 'subscribe_events') client.subscriptions.push([params.event_type, id]);
@@ -141,7 +149,7 @@ class FakeHomeAssistant {
 	});
 }
 
-async function runTrigger(ha, { mode = 'trigger', Node = HomeAssistantWsTrigger, resource = 'state', params } = {}) {
+async function runTrigger(ha, { mode = 'trigger', Node = HomeAssistantWsTrigger, resource = 'state', params, emit, log = logger, credentials = ha.credentials } = {}) {
 	const run = { events: 0, errors: [] };
 	const parameters = {
 		resource,
@@ -156,12 +164,15 @@ async function runTrigger(ha, { mode = 'trigger', Node = HomeAssistantWsTrigger,
 	};
 	const { closeFunction } = await new Node().trigger.call({
 		getNodeParameter: (name) => parameters[name],
-		getCredentials: ha.credentials,
+		getCredentials: credentials,
 		getMode: () => mode,
 		getNode: () => ({ name: 'Trigger', type: 'test', typeVersion: 1, parameters: {} }),
 		helpers: { returnJsonArray: (items) => items },
-		logger,
-		emit: () => run.events++,
+		logger: log,
+		emit: (data) => {
+			run.events++;
+			emit?.(data);
+		},
 		emitError: (error) => run.errors.push(error.message),
 	});
 	run.stop = closeFunction;
@@ -192,17 +203,36 @@ function callService(ha) {
 	}]);
 }
 
-function execute(ha, parameters, Node = HomeAssistantWs) {
+/** Like n8n: an object that has a json property is taken to be an item already. */
+function returnJsonArray(data) {
+	return [].concat(data).map((entry) => (entry?.json ? { ...entry, json: entry.json } : { json: entry }));
+}
+
+function execute(ha, parameters, Node = HomeAssistantWs, context = {}) {
 	return new Node().execute.call({
 		getInputData: () => parameters.map(() => ({ json: {} })),
 		getNode: () => ({ name: 'Action', type: 'test', typeVersion: 1, parameters: {} }),
 		getNodeParameter: (name, index, fallback) => parameters[index][name] ?? fallback,
 		getCredentials: ha.credentials,
 		helpers: {
-			returnJsonArray: (items) => [].concat(items).map((json) => ({ json })),
+			returnJsonArray,
 			constructExecutionMetaData: (items, { itemData }) =>
 				items.map((item) => ({ ...item, pairedItem: itemData })),
 		},
+		continueOnFail: () => false,
+		getTimezone: () => 'America/Phoenix',
+		logger,
+		...context,
+	});
+}
+
+/** What the editor calls to fill a dropdown. */
+function loadOptions(ha, method, parameters = {}) {
+	const action = new HomeAssistantWs().methods;
+	const methods = { ...new HomeAssistantWsTrigger().methods.loadOptions, ...action.loadOptions, ...action.listSearch };
+	return methods[method].call({
+		getNodeParameter: (name, fallback) => parameters[name] ?? fallback,
+		getCredentials: ha.credentials,
 		logger,
 	});
 }
@@ -550,13 +580,16 @@ describe('actions', { concurrency: true }, () => {
 
 	scenario('close the connection when Home Assistant returns an error', async (ha) => {
 		ha.refuse.add('call_service');
-		await assert.rejects(callService(ha), { message: 'Refused', code: 'no' });
+		await assert.rejects(callService(ha), { message: 'Refused', description: 'Home Assistant error code: no' });
 		await assertClosed(ha);
 	});
 
 	scenario('fail when Home Assistant is down', async (ha) => {
 		await ha.down();
-		await assert.rejects(callService(ha), /The connection to Home Assistant failed/);
+		await assert.rejects(callService(ha), {
+			message: /refused the connection/,
+			description: /The connection to Home Assistant failed/,
+		});
 	});
 });
 
@@ -589,5 +622,333 @@ describe('editor helpers', { concurrency: true }, () => {
 			logger,
 		});
 		await eventually(() => ha.clients.size === 0, 'close', 1000);
+	});
+});
+
+describe('review: triggers', { concurrency: true }, () => {
+	scenario('reject a host that includes a scheme, without connecting', async (ha, start) => {
+		const credentials = async () => ({ ...(await ha.credentials()), host: `http://127.0.0.1:${ha.port}` });
+		await assert.rejects(start({ credentials }), /scheme/);
+		await sleep(1200);
+		assert.strictEqual(ha.attempts, 0);
+	});
+
+	scenario('accept a host with a trailing slash and a credential without protocol', async (ha, start) => {
+		const credentials = async () => ({ ...(await ha.credentials()), host: ` 127.0.0.1:${ha.port}/ `, protocol: undefined });
+		await assertReceivesEventsOnce(ha, await start({ credentials }));
+	});
+
+	scenario('subscribe device triggers with every key Home Assistant listed', async (ha, start) => {
+		ha.results['device_automation/trigger/list'] = [{ ...BUTTON_JSON, command_class: 91, property: 'scene' }];
+		await start({ resource: 'trigger' });
+		assert.deepStrictEqual(ha.received.subscribe_trigger.trigger, [
+			{ ...BUTTON_JSON, command_class: 91, property: 'scene', metadata: {} },
+		]);
+	});
+
+	scenario('match a single trigger ID given as text exactly', async (ha, start) => {
+		ha.results['device_automation/trigger/list'] = [BUTTON_JSON, { ...BUTTON_JSON, subtype: 'button_1' }];
+		await start({ resource: 'trigger', params: { triggerId: 'device/pressed/button_1' } });
+		assert.deepStrictEqual(ha.received.subscribe_trigger.trigger.map((trigger) => trigger.subtype), ['button_1']);
+	});
+
+	scenario('keep the connection when handling an event fails', async (ha, start) => {
+		let fail = true;
+		const errors = [];
+		const run = await start({
+			log: { ...logger, error: (message) => errors.push(message) },
+			emit: () => {
+				if (fail) throw new Error('workflow is gone');
+			},
+		});
+		ha.fire('state_changed', { entity_id: 'sensor.reader' });
+		await eventually(() => errors.length, 'logged error');
+		assert.match(errors[0], /workflow is gone/);
+		fail = false;
+		await assertReceivesEventsOnce(ha, run);
+		assert.strictEqual(ha.connections, 1);
+	});
+
+	scenario('warn once while Home Assistant stays down', async (ha, start) => {
+		const warnings = [];
+		const run = await start({ log: { ...logger, warn: (message) => warnings.push(message) } });
+		await ha.down();
+		await sleep(3600);
+		assert.ok(warnings.length <= 2, `${warnings.length} warnings: ${warnings.join(' | ')}`);
+		await ha.up();
+		await assertReceivesEventsOnce(ha, run);
+	});
+
+	scenario('skip blank parameter rows of a generic subscription', async (ha, start) => {
+		await start({
+			Node: HomeAssistantWsGenericTrigger,
+			params: {
+				type: ' subscribe_events ',
+				specifyBody: 'keypair',
+				'bodyParameters.parameters': [{ name: '', value: '' }, { name: ' event_type ', value: 'state_changed' }],
+			},
+		});
+		assert.deepStrictEqual(ha.received.subscribe_events, { event_type: 'state_changed' });
+	});
+});
+
+describe('review: timing', () => {
+	scenario('stay connected when Home Assistant finishes starting shortly before the limit', async (ha, start) => {
+		const settle = timing.settle;
+		const run = await start();
+		ha.running = false;
+		ha.dropClients();
+		await eventually(() => ha.connections === 2, 'reconnect');
+		try {
+			timing.settle = 800;
+			await sleep(1500);
+			ha.running = true;
+			ha.fire('homeassistant_started');
+			await sleep(1000);
+		} finally {
+			timing.settle = settle;
+		}
+		await assertReceivesEventsOnce(ha, run);
+		assert.strictEqual(ha.connections, 2);
+	});
+});
+
+describe('review: actions', { concurrency: true }, () => {
+	const serviceCall = (fields, more = {}) => ({
+		resource: 'serviceAction',
+		operation: 'execute',
+		serviceDomainId: 'light',
+		serviceId: 'turn_on',
+		serviceAttributeFields: { value: fields },
+		additionalFields: {},
+		...more,
+	});
+
+	scenario('wait as long as a very large request timeout asks for', async (ha) => {
+		ha.latency = 50;
+		const credentials = async () => ({ ...(await ha.credentials()), requestTimeout: 99999999 });
+		const result = await execute(ha, [serviceCall({ entity_id: 'light.bulb' })], HomeAssistantWs, { getCredentials: credentials });
+		assert.match(JSON.stringify(result), /done/);
+	});
+
+	scenario('continue with the other items when one fails and the node is set to continue', async (ha) => {
+		ha.refuseWhen = (type, params) => type === 'call_service' && params.service_data.entity_id === 'light.broken';
+		const calls = [serviceCall({ entity_id: 'light.broken' }), serviceCall({ entity_id: 'light.bulb' })];
+		const output = await execute(ha, calls, HomeAssistantWs, { continueOnFail: () => true });
+		assert.deepStrictEqual(output, [[
+			{ json: { error: 'Refused' }, pairedItem: { item: 0 } },
+			{ json: { context: { id: 'done' } }, pairedItem: { item: 1 } },
+		]]);
+		await assert.rejects(execute(ha, calls.reverse()), (error) => {
+			assert.strictEqual(error.message, 'Refused');
+			assert.strictEqual(error.context.itemIndex, 1);
+			assert.match(error.description, /no/);
+			return true;
+		});
+		const generic = [{ type: 'call_service', hasParameters: true, specifyBody: 'json', jsonBody: { service_data: { entity_id: 'light.broken' } } }, { type: 'echo' }];
+		const [items] = await execute(ha, generic, HomeAssistantWsGeneric, { continueOnFail: () => true });
+		assert.deepStrictEqual(items.map((item) => item.pairedItem.item), [0, 1]);
+		assert.deepStrictEqual(items[0].json, { error: 'Refused' });
+	});
+
+	scenario('pass a result with a json key through unchanged', async (ha) => {
+		ha.results = { custom: { json: { a: 1 }, other: 2 } };
+		const [[item]] = await execute(ha, [{ type: 'custom' }], HomeAssistantWsGeneric);
+		assert.deepStrictEqual(item, { json: { json: { a: 1 }, other: 2 }, pairedItem: { item: 0 } });
+	});
+
+	scenario('skip blank parameter rows and trim names', async (ha) => {
+		const [[item]] = await execute(ha, [{
+			type: ' echo ',
+			hasParameters: true,
+			specifyBody: 'keypair',
+			'bodyParameters.parameters': [{ name: '', value: '' }, { name: ' a ', value: '1' }, { name: '  ', value: 'x' }],
+		}], HomeAssistantWsGeneric);
+		assert.deepStrictEqual(item.json, { a: '1' });
+	});
+
+	scenario('give every input item its own copy of shared data', async (ha) => {
+		ha.results['config/area_registry/list'] = [{ area_id: 'kitchen', name: 'Kitchen', labels: ['a'] }];
+		ha.results.get_states = [{ entity_id: 'light.bulb', attributes: { tags: ['x'] } }];
+		const two = (resource) => execute(ha, [{ resource, operation: 'list' }, { resource, operation: 'list' }]);
+		const [areas] = await two('area');
+		assert.strictEqual(JSON.stringify(areas[0].json), JSON.stringify(areas[1].json));
+		assert.notStrictEqual(areas[0].json, areas[1].json);
+		assert.notStrictEqual(areas[0].json.labels, areas[1].json.labels);
+		const [states] = await two('state');
+		assert.strictEqual(JSON.stringify(states[0].json), JSON.stringify(states[1].json));
+		assert.notStrictEqual(states[0].json.attributes, states[1].json.attributes);
+	});
+
+	scenario('keep registry fields this package does not know', async (ha) => {
+		ha.results['config/device_registry/list'] = [{ id: 'dev', area_id: null, future_field: 1 }];
+		ha.results['config/entity_registry/list'] = [{ entity_id: 'light.bulb', device_id: 'dev', future_field: 2 }];
+		ha.results['config/area_registry/list'] = [{ area_id: 'kitchen', future_field: 3 }];
+		ha.results.get_config = { state: 'RUNNING', components: [], future_field: 4 };
+		const first = async (resource, operation = 'list') => (await execute(ha, [{ resource, operation }]))[0][0].json;
+		assert.strictEqual((await first('device')).future_field, 1);
+		assert.strictEqual((await first('device')).area_id, '');
+		assert.strictEqual((await first('entity')).future_field, 2);
+		assert.strictEqual((await first('entity')).entity_type, 'light');
+		assert.strictEqual((await first('area')).future_field, 3);
+		assert.strictEqual((await first('config', 'get')).future_field, 4);
+	});
+
+	scenario('accept an entity type written with a trailing dot or spaces', async (ha) => {
+		ha.results['config/device_registry/list'] = [];
+		ha.results['config/entity_registry/list'] = [{ entity_id: 'sensor.temp' }, { entity_id: 'sensor_extra.temp' }];
+		ha.results.get_states = [{ entity_id: 'sensor.temp' }, { entity_id: 'sensor_extra.temp' }];
+		for (const resource of ['state', 'entity']) {
+			const [items] = await execute(ha, [{ resource, operation: 'list', 'additionalFields.entityType': ' sensor. ' }]);
+			assert.deepStrictEqual(items.map(({ json }) => json.entity_id), ['sensor.temp'], resource);
+		}
+	});
+
+	scenario('send logbook times with the time zone of the workflow', async (ha) => {
+		ha.results['logbook/get_events'] = [];
+		const read = async (startTime, endTime, timezone = 'America/Phoenix') => {
+			await execute(ha, [{
+				resource: 'logbook', operation: 'read', startTime,
+				'additionalFields.endTime': endTime,
+			}], HomeAssistantWs, { getTimezone: () => timezone });
+			return ha.received['logbook/get_events'];
+		};
+		assert.deepStrictEqual(await read('2026-12-28T08:00:00', '2026-12-28 09:30:00'), {
+			start_time: '2026-12-28T15:00:00.000Z',
+			end_time: '2026-12-28T16:30:00.000Z',
+		});
+		assert.deepStrictEqual(await read('2026-07-01T10:00:00', null, 'Europe/Berlin'), { start_time: '2026-07-01T08:00:00.000Z' });
+		assert.deepStrictEqual(await read('2026-12-28', null, 'Europe/Berlin'), { start_time: '2026-12-27T23:00:00.000Z' });
+		assert.deepStrictEqual(await read('2026-12-28T08:00:00-07:00'), { start_time: '2026-12-28T08:00:00-07:00' });
+		assert.deepStrictEqual(await read('2026-12-28T08:00:00Z'), { start_time: '2026-12-28T08:00:00Z' });
+		assert.deepStrictEqual(await read(new Date('2026-12-28T08:00:00Z')), { start_time: '2026-12-28T08:00:00.000Z' });
+		await assert.rejects(read(''), /Start Time is required/);
+	});
+
+	scenario('target several areas and leave out unset fields', async (ha) => {
+		await execute(ha, [serviceCall({ area_id: 'kitchen, hall', device_id: 'dev', brightness: null, message: '' })]);
+		assert.deepStrictEqual(ha.received.call_service.service_data, {
+			area_id: ['kitchen', 'hall'],
+			device_id: 'dev',
+			message: '',
+		});
+		await assert.rejects(execute(ha, [serviceCall({}, { serviceId: '' })]), /Service is required/);
+	});
+
+	scenario('refuse an unknown resource or operation', async (ha) => {
+		await assert.rejects(execute(ha, [{ resource: 'nothing' }]), /nothing/);
+		await assert.rejects(execute(ha, [{ resource: 'logbook', operation: 'nothing', startTime: '2026-12-28' }]), /nothing/);
+	});
+});
+
+describe('review: editor helpers', { concurrency: true }, () => {
+	const test = (credentials) => credentialTest.homeAssistantWsApiTest.call({ logger }, { data: credentials });
+
+	scenario('a failed credential test returns the reason', async (ha) => {
+		const good = await ha.credentials();
+		assert.strictEqual((await test({ ...good, protocol: undefined })).status, 'OK');
+		assert.deepStrictEqual(await test({ ...good, host: `https://127.0.0.1:${ha.port}` }), {
+			status: 'Error',
+			message: 'Host must not include a scheme such as "https://". Enter the host name and port only, and choose the protocol separately.',
+		});
+		ha.rejectToken = true;
+		const rejected = await test(good);
+		assert.strictEqual(rejected.status, 'Error');
+		assert.match(rejected.message, /rejected the API key/);
+		await ha.down();
+		const down = await test(good);
+		assert.strictEqual(down.status, 'Error');
+		assert.match(down.message, /connection to Home Assistant failed/);
+	});
+
+	scenario('map service fields to types that accept what Home Assistant expects', async (ha) => {
+		ha.results.get_services = { light: { turn_on: {
+			target: { entity: [{ domain: ['light'] }] },
+			fields: {
+				rgb_color: { selector: { color_rgb: {} } },
+				hs_color: { selector: { object: {} } },
+				kelvin: { selector: { color_temp: {} } },
+				flash: { selector: { select: { options: [{ label: 'Long', value: 'long' }, 'short'] } } },
+				tags: { selector: { select: { multiple: true, options: ['a', 'b'] } } },
+				effect: { selector: { select: { custom_value: true, options: ['rainbow'] } } },
+				nothing: { selector: { select: {} } },
+				player: { selector: { entity: {} } },
+				wait: { selector: { duration: {} } },
+				on: { selector: { boolean: {} } },
+			},
+		} } };
+		const { fields } = await getMappingColumns.call({
+			getNodeParameter: (name) => (name === 'serviceDomainId' ? 'light' : 'turn_on'),
+			getCredentials: ha.credentials,
+			logger,
+		});
+		assert.deepStrictEqual(fields.map(({ id, type, required }) => [id, type, required]), [
+			['entity_id', 'string', false],
+			['device_id', 'string', false],
+			['area_id', 'string', false],
+			['floor_id', 'string', false],
+			['label_id', 'string', false],
+			['rgb_color', 'array', false],
+			['hs_color', 'string', false],
+			['kelvin', 'number', false],
+			['flash', 'options', false],
+			['tags', 'array', false],
+			['effect', 'string', false],
+			['nothing', 'string', false],
+			['player', 'string', false],
+			['wait', 'string', false],
+			['on', 'boolean', false],
+		]);
+		assert.deepStrictEqual(fields.find(({ id }) => id === 'flash').options, [
+			{ name: 'Long', value: 'long' },
+			{ name: 'short', value: 'short' },
+		]);
+	});
+
+	scenario('offer the domains of existing entities as entity types', async (ha) => {
+		ha.results.get_config = { state: 'RUNNING', components: ['mqtt', 'met.weather'] };
+		ha.results.get_states = [{ entity_id: 'sun.sun' }, { entity_id: 'light.bulb' }];
+		ha.results['config/entity_registry/list'] = [{ entity_id: 'light.bulb' }, { entity_id: 'sensor.disabled' }];
+		ha.results['config/device_registry/list'] = [];
+		const { results } = await loadOptions(ha, 'search_entity_type_options');
+		assert.deepStrictEqual(results, ['light', 'sensor', 'sun'].map((domain) => ({ name: domain, value: domain })));
+	});
+
+	scenario('name every dropdown entry', async (ha) => {
+		ha.results.get_services = { script: { blink: { fields: {} }, named: { name: 'Named' } } };
+		ha.results['config/device_registry/list'] = [
+			{ id: 'dev', name: 'Factory name', name_by_user: 'My lamp', manufacturer: 'Acme', model: 'L1' },
+			{ id: 'bare' },
+		];
+		ha.results['config/entity_registry/list'] = [
+			{ id: 'reg1', entity_id: 'light.lamp', device_id: 'dev' },
+			{ id: 'reg2', entity_id: 'sensor.lonely' },
+			{ id: 'reg3', entity_id: 'binary_sensor.door', device_id: 'dev', name: 'Door' },
+		];
+		ha.results['config/area_registry/list'] = [{ area_id: 'kitchen', name: '' }];
+		ha.results['device_automation/trigger/list'] = [
+			{ ...BUTTON_JSON, type: 'turned_on', entity_id: 'reg1' },
+			{ ...BUTTON_JSON, type: 'turned_on', entity_id: 'reg3' },
+		];
+
+		assert.deepStrictEqual(await loadOptions(ha, 'load_service_options'), []);
+		assert.deepStrictEqual(await loadOptions(ha, 'load_service_options', { serviceDomainId: 'script' }), [
+			{ name: 'blink', value: 'blink', description: '' },
+			{ name: 'Named', value: 'named', description: '' },
+		]);
+		assert.deepStrictEqual(await loadOptions(ha, 'load_device_options'), [
+			{ name: 'My lamp', value: 'dev', description: 'Acme L1' },
+			{ name: 'bare', value: 'bare', description: '' },
+		]);
+		assert.deepStrictEqual(await loadOptions(ha, 'load_entity_options'), [
+			{ name: 'My lamp', value: 'light.lamp', description: 'light.lamp' },
+			{ name: 'sensor.lonely', value: 'sensor.lonely', description: 'sensor.lonely' },
+			{ name: 'Door', value: 'binary_sensor.door', description: 'My lamp: binary_sensor.door' },
+		]);
+		assert.deepStrictEqual(await loadOptions(ha, 'load_area_options'), [{ name: 'kitchen', value: 'kitchen' }]);
+		assert.deepStrictEqual(
+			(await loadOptions(ha, 'load_trigger_options', { deviceId: 'dev' })).map((option) => option.name),
+			['turned_on (light.lamp)', 'turned_on (Door)'],
+		);
 	});
 });
