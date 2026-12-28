@@ -29,6 +29,8 @@ export class Entity {
 	device?: Device;
 
 	constructor(data?: Partial<Entity>) {
+		// Keep fields this class does not list, such as ones added by a newer Home Assistant.
+		Object.assign(this, data);
 		this.area_id = data?.area_id ?? null;
 		this.categories = data?.categories ?? {};
 		this.config_entry_id = data?.config_entry_id ?? '';

@@ -8,10 +8,20 @@ import { Device } from "./model/Device";
 import { Entity } from "./model/Entity";
 import { State } from "./model/State";
 import { Trigger } from "./model/Trigger";
-import { AuthenticationError, SocketConnection } from "./SocketConnection";
+import { AuthenticationError, ConfigurationError, SocketConnection } from "./SocketConnection";
 
 
 import { ServiceAction } from "./model/ServiceAction";
+
+/** The part of an entity ID before the dot. */
+export function entityDomain(entityId: unknown): string {
+	return String(entityId ?? '').split('.')[0];
+}
+
+/** "sensor", " sensor " and "sensor." all mean the sensor domain. */
+export function normalizeDomain(entityType: unknown): string {
+	return String(entityType ?? '').trim().replace(/\.+$/, '');
+}
 
 interface HomeAssistantOptions {
 	/** Seconds between attempts to reconnect. Without it, a lost connection is not restored. */
@@ -20,9 +30,44 @@ interface HomeAssistantOptions {
 	requestTimeout?: unknown;
 }
 
+/** Node.js runs a timer with a longer delay after 1 ms instead. */
+const MAX_TIMER_DELAY = 2 ** 31 - 1;
+
 /** Credentials saved before a setting existed do not have it, and n8n does not enforce its minimum. */
 function toMilliseconds(seconds: unknown, defaultSeconds: number): number {
-	return Math.max(1, Number(seconds) || defaultSeconds) * 1000;
+	return Math.min(MAX_TIMER_DELAY, Math.max(1, Number(seconds) || defaultSeconds) * 1000);
+}
+
+/** Builds the address to connect to, and refuses settings that can never work. */
+function websocketUrl(protocol: unknown, host: unknown): string {
+	// Credentials saved before the protocol could be chosen always used ws.
+	const scheme = String(protocol ?? '').trim().toLowerCase() || 'ws';
+	if (scheme !== 'ws' && scheme !== 'wss') {
+		throw new ConfigurationError(`Protocol must be ws or wss, not "${scheme}".`);
+	}
+	const address = String(host ?? '')
+		.trim()
+		.replace(/\/+$/, '')
+		.replace(/\/api\/websocket$/i, '');
+	if (!address) {
+		throw new ConfigurationError('Host is required.');
+	}
+	const pastedScheme = /^[a-z][a-z0-9+.-]*:\/\//i.exec(address);
+	if (pastedScheme) {
+		throw new ConfigurationError(
+			`Host must not include a scheme such as "${pastedScheme[0]}". Enter the host name and port only, and choose the protocol separately.`,
+		);
+	}
+	let url: URL;
+	try {
+		url = new URL(`${scheme}://${address}/api/websocket`);
+	} catch {
+		throw new ConfigurationError(`"${address}" is not a valid host name and port.`);
+	}
+	if (url.username || url.password || url.search || url.hash) {
+		throw new ConfigurationError(`"${address}" is not a valid host name and port.`);
+	}
+	return url.href;
 }
 
 /**
@@ -34,18 +79,23 @@ function toMilliseconds(seconds: unknown, defaultSeconds: number): number {
 export class HomeAssistant extends EventEmitter {
 
 	private connection: SocketConnection;
+	private readonly url: string;
 	private readonly requestTimeout: number;
+	/** The last problem a warning was written for, so that it is not repeated on every attempt. */
+	private reportedProblem?: string;
 	private reconnectTimer?: NodeJS.Timeout;
 	private stopped = false;
 
+	/** Throws a ConfigurationError when the host or protocol cannot be used. */
 	constructor(
-		private protocol: CredentialInformation,
-		private host: CredentialInformation,
+		protocol: CredentialInformation,
+		host: CredentialInformation,
 		private apiKey: CredentialInformation,
 		private logger: Logger,
 		private options: HomeAssistantOptions = {},
 	) {
 		super();
+		this.url = websocketUrl(protocol, host);
 		this.requestTimeout = toMilliseconds(options.requestTimeout, 30);
 		this.connection = this.connect();
 	}
@@ -75,11 +125,18 @@ export class HomeAssistant extends EventEmitter {
 	}
 
 	private connect(): SocketConnection {
-		const url = this.protocol + '://' + this.host + '/api/websocket';
-		const connection = new SocketConnection(url, String(this.apiKey), this.logger);
-		connection.ready.then(() => this.emit('connected'), () => {});
+		const connection = new SocketConnection(this.url, String(this.apiKey), this.logger);
+		connection.ready.then(() => this.onConnected(), () => {});
 		void connection.closed.then(reason => this.onClosed(reason));
 		return connection;
+	}
+
+	private onConnected(): void {
+		if (this.reportedProblem !== undefined) {
+			this.logger.info('The connection to Home Assistant is restored');
+			this.reportedProblem = undefined;
+		}
+		this.emit('connected');
 	}
 
 	private onClosed(reason: Error): void {
@@ -94,7 +151,13 @@ export class HomeAssistant extends EventEmitter {
 			return;
 		}
 		const delay = toMilliseconds(this.options.reconnectDelay, 5);
-		this.logger.warn(`${reason.message}. Reconnecting in ${delay / 1000} s`);
+		// An outage of a day is thousands of attempts. Warn about each problem once, not on every attempt.
+		if (reason.message !== this.reportedProblem) {
+			this.reportedProblem = reason.message;
+			this.logger.warn(`${reason.message}. Reconnecting every ${delay / 1000} s until it works`);
+		} else {
+			this.logger.debug(`${reason.message}. Reconnecting in ${delay / 1000} s`);
+		}
 		this.reconnectTimer = setTimeout(() => {
 			this.connection = this.connect();
 		}, delay);
@@ -153,7 +216,9 @@ export class HomeAssistant extends EventEmitter {
 	}
 
 	get_entities(entityType?: string, areaId?: string, deviceId?: string): Promise<Entity[]> {
-
+		const domain = normalizeDomain(entityType);
+		const area = areaId?.trim();
+		const device = deviceId?.trim();
 
 		return this.get_all_devices().then(devices => {
 
@@ -166,10 +231,9 @@ export class HomeAssistant extends EventEmitter {
 						return entity;
 					})
 					.filter(item => {
-						const inArea = !areaId?.trim() || (item.area_id ?? item.device?.area_id) === areaId;
-						const inType = !entityType || entityType.trim() === '' || item.entity_type === entityType;
-
-						const inDevice = !deviceId || deviceId.trim() === '' || item.device_id === deviceId;
+						const inArea = !area || (item.area_id ?? item.device?.area_id) === area;
+						const inType = !domain || item.entity_type === domain;
+						const inDevice = !device || item.device_id === device;
 
 						return inArea && inType && inDevice;
 					})
@@ -216,8 +280,12 @@ export class HomeAssistant extends EventEmitter {
 
 	}
 
-	get_components(): Promise<any[]> {
-		return this.get_system_config().then(config => config.components)
+	/** The domains that entities exist for, such as light or sensor. Not every loaded component has entities. */
+	async get_entity_domains(): Promise<string[]> {
+		const states = await this.get_states()
+		const entities = await this.get_all_entities()
+		const domains = [...states, ...entities].map(item => entityDomain(item.entity_id)).filter(Boolean)
+		return [...new Set(domains)].sort()
 	}
 
 	get_system_config(): Promise<Config> {
@@ -238,7 +306,8 @@ export class HomeAssistant extends EventEmitter {
 	}
 
 	get_devices_by_area(areaId?: string): Promise<Device[]> {
-		return this.get_all_devices().then(devices => devices.filter(device => !areaId || areaId.trim() === '' || device.area_id === areaId))
+		const area = areaId?.trim();
+		return this.get_all_devices().then(devices => devices.filter(device => !area || device.area_id === area))
 	}
 
 	get_categories(scope: string): Promise<any[]> {
@@ -265,11 +334,12 @@ export class HomeAssistant extends EventEmitter {
 		return this.subscribe_generic('subscribe_trigger', { trigger: triggers }, onEvent)
 	}
 
-	async subscribe_trigger(device_id: string, trigger: string[], onEvent: (event: any) => void): Promise<void> {
+	async subscribe_trigger(device_id: string, trigger: string | string[], onEvent: (event: any) => void): Promise<void> {
 		const triggers = await this.get_triggers_for_device(device_id)
 
-
-		const triggerArray = triggers.filter((t: Trigger) => trigger.includes(t.getId()));
+		// An expression can supply a single ID as text, and text.includes() would match parts of it.
+		const wanted = (Array.isArray(trigger) ? trigger : [trigger]).map(String);
+		const triggerArray = triggers.filter((t: Trigger) => wanted.includes(t.getId()));
 
 
 		if (triggerArray.length <= 0) {

@@ -1,6 +1,6 @@
-import { IDataObject, IExecuteFunctions, INodeExecutionData, INodeProperties } from "n8n-workflow"
+import { IDataObject, IExecuteFunctions, INodeExecutionData, INodeProperties, NodeOperationError } from "n8n-workflow"
 import { HomeAssistant } from "../HomeAssistant";
-import { mapResults } from "../utils";
+import { forEachItem, mapResults } from "../utils";
 
 export const entityOperations: INodeProperties[] = [
 	{
@@ -55,12 +55,13 @@ export const entityFields: INodeProperties[] = [
 						type: 'list',
 						typeOptions: {
 							searchable: true,
-							searchListMethod: 'search_component_options',
+							searchListMethod: 'search_entity_type_options',
 						},
 					},{
-						displayName: 'By Name',
+						displayName: 'By ID',
 						name: 'name',
 						type: 'string',
+						placeholder: 'sensor',
 					},
 
 				]
@@ -83,9 +84,10 @@ export const entityFields: INodeProperties[] = [
 							searchListMethod: 'search_area_options',
 						},
 					},{
-						displayName: 'By Name',
+						displayName: 'By ID',
 						name: 'name',
 						type: 'string',
+						placeholder: 'living_room',
 					},
 				]
 			},
@@ -107,9 +109,10 @@ export const entityFields: INodeProperties[] = [
 							searchListMethod: 'search_device_options',
 						},
 					},{
-						displayName: 'By Name',
+						displayName: 'By ID',
 						name: 'name',
 						type: 'string',
+						placeholder: '0123456789abcdef0123456789abcdef',
 					},
 				]
 			},
@@ -122,23 +125,16 @@ export async function executeEntityOperation(t: IExecuteFunctions, assistant: Ho
 
 	const operation = t.getNodeParameter("operation", 0) as string
 
-	const results: IDataObject[][] = [];
-
-
 	switch (operation) {
 		case 'list':
-			for (let i = 0; i < items.length; i++) {
+			return mapResults(t, items, await forEachItem(t, items, async (i) => {
 				const areaId = t.getNodeParameter('additionalFields.areaId', i, '', {extractValue: true,}) as string
 				const entityType = t.getNodeParameter('additionalFields.entityType', i, '', {extractValue: true,}) as string
 				const deviceId = t.getNodeParameter('additionalFields.deviceId', i, '', {extractValue: true,}) as string
 
-				const data = await assistant.get_entities(entityType, areaId, deviceId);
-				results.push(data as any[]);
-			}
-			break;
+				return await assistant.get_entities(entityType, areaId, deviceId) as any[];
+			}));
 		default:
-			throw new Error(`Unknown operation: ${operation}`);
+			throw new NodeOperationError(t.getNode(), `Unknown operation: ${operation}`);
 	}
-
-	return mapResults(t, items, results);
 }

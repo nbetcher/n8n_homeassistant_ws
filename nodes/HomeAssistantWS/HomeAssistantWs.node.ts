@@ -6,9 +6,10 @@ import {
 	INodeType,
 	INodeTypeDescription,
 	NodeConnectionType,
+	NodeOperationError,
 } from 'n8n-workflow';
 import { HomeAssistant } from './HomeAssistant';
-import { load_area_options, load_component_options, load_device_options, load_entity_options, load_service_domain_options, load_service_options, search_area_options, search_component_options, search_device_options, search_entity_options, search_service_domain_options, search_service_options, search_trigger_options } from './loadOptions';
+import { load_area_options, load_device_options, load_entity_options, load_entity_type_options, load_service_domain_options, load_service_options, search_area_options, search_device_options, search_entity_options, search_entity_type_options, search_service_domain_options, search_service_options, search_trigger_options } from './loadOptions';
 import { areaFields, areaOperations, executeAreaOperation } from './operations/AreaOperations';
 import { categoryFields, categoryOperations, executeCategoryOperations } from './operations/CategoryOperations';
 import { deviceFields, deviceOperations, executeDeviceOperation } from './operations/DeviceOperations';
@@ -120,7 +121,7 @@ export class HomeAssistantWs implements INodeType {
 
 	methods = {
 		loadOptions: {
-			load_component_options,
+			load_entity_type_options,
 			load_area_options,
 			load_entity_options,
 			load_device_options,
@@ -128,7 +129,7 @@ export class HomeAssistantWs implements INodeType {
 			load_service_domain_options,
 		},
 		listSearch: {
-			search_component_options,
+			search_entity_type_options,
 			search_area_options,
 			search_entity_options,
 			search_device_options,
@@ -183,6 +184,8 @@ export class HomeAssistantWs implements INodeType {
 				case 'logbook':
 					resultData = await executeLogbookOperation(this, assistant, items);
 					break;
+				default:
+					throw new NodeOperationError(this.getNode(), `Unknown resource: ${resource}`);
 			}
 		} finally {
 			assistant.close();

@@ -27,35 +27,41 @@ async function map_options_to_search(
 	})
 }
 
-export async function load_component_options(
+/** Entity types are the domains that entities exist for. Most loaded components have no entities. */
+export async function load_entity_type_options(
 	this: ILoadOptionsFunctions,
 ): Promise<INodePropertyOptions[]> {
 
 	const cred = await this.getCredentials('homeAssistantWsApi');
 	return new HomeAssistant(cred.protocol, cred.host, cred.apiKey, this.logger).oneShot(async assistant => {
-		const components = await assistant.get_components()
-		return components.map(component => ({ name: component, value: component }))
+		const domains = await assistant.get_entity_domains()
+		return domains.map(domain => ({ name: domain, value: domain }))
 	})
 }
 
-export async function search_component_options(
+export async function search_entity_type_options(
 	this: ILoadOptionsFunctions,
 	filter?: string,
 ): Promise<INodeListSearchResult> {
-	return await map_options_to_search.call(this, load_component_options, filter)
+	return await map_options_to_search.call(this, load_entity_type_options, filter)
 }
 
 
 export async function load_service_options(
 	this: ILoadOptionsFunctions,
 ): Promise<INodePropertyOptions[]> {
+	const domain = (this.getNodeParameter('serviceDomainId', "", {extractValue: true}) as string)?.trim()
+	if (!domain) {
+		// Without a domain the IDs are not unique: light, switch and fan all have a turn_on.
+		return [];
+	}
 
 	const cred = await this.getCredentials('homeAssistantWsApi');
 	return new HomeAssistant(cred.protocol, cred.host, cred.apiKey, this.logger).oneShot(async assistant => {
-		const domain = this.getNodeParameter('serviceDomainId', "", {extractValue: true}) as string
 		const services = await assistant.get_service_actions(domain)
 
-		return services.map(service => ({ name: service.name, value: service.id, description: service.description }))
+		// Scripts and other services created by the user often have no name.
+		return services.map(service => ({ name: service.name || service.id, value: service.id, description: service.description ?? '' }))
 	})
 }
 
@@ -93,23 +99,18 @@ export async function load_entity_options(
 ): Promise<INodePropertyOptions[]> {
 	const cred = await this.getCredentials('homeAssistantWsApi');
 	return new HomeAssistant(cred.protocol, cred.host, cred.apiKey, this.logger).oneShot(async assistant => {
-		const components = await assistant.get_all_entities()
-		const devices = await assistant.get_all_devices()
+		const entities = await assistant.get_all_entities()
 
-		return components.map(entity => {
-			const device = devices.find(d => d.id == entity.device_id)
-			// const description = [device?.name, entity.entity_id].filter(Boolean).join(': ')
-
-			const entityName = entity.name ?? entity.original_name;
-			const deviceName = device?.name_by_user ?? device?.name;
+		return entities.map(entity => {
+			const entityName = entity.name || entity.original_name;
+			const deviceName = entity.device?.name_by_user || entity.device?.name;
 
 			if (entityName) {
 				// we have an entity name, use the device name as description
-				const description = [device?.name, entity.entity_id].filter(Boolean).join(': ')
-				return ({ name: entityName ?? '', value: entity.entity_id, description: description })
+				const description = [deviceName, entity.entity_id].filter(Boolean).join(': ')
+				return ({ name: entityName, value: entity.entity_id, description: description })
 			} else {
-				const description = [entity.entity_id].filter(Boolean).join(': ')
-				return ({ name: deviceName ?? '', value: entity.entity_id, description: description })
+				return ({ name: deviceName || entity.entity_id, value: entity.entity_id, description: entity.entity_id })
 			}
 		})
 	})
@@ -134,7 +135,8 @@ export async function load_device_options(
 		const components = await assistant.get_all_devices()
 
 		return components.map(component => {
-			return ({ name: component.name ?? '', value: component.id, description: component.model ?? '' })
+			const description = [component.manufacturer, component.model].filter(Boolean).join(' ')
+			return ({ name: component.name_by_user || component.name || component.id, value: component.id, description })
 		})
 	})
 }
@@ -160,9 +162,14 @@ export async function load_trigger_options(
 	const cred = await this.getCredentials('homeAssistantWsApi');
 	return new HomeAssistant(cred.protocol, cred.host, cred.apiKey, this.logger).oneShot(async assistant => {
 		const triggers = await assistant.get_triggers_for_device(deviceId as string)
+		const entities = triggers.some(trigger => trigger.entity_id) ? await assistant.get_all_entities() : []
 		return triggers.map(trigger => {
-
-			return ({ name: trigger.getName(), value: trigger.getId(), description: trigger.domain ?? '' })
+			// A device with several entities has the same trigger types for each of them. Home Assistant
+			// identifies the entity by its registry ID, or by its entity ID in older versions.
+			const entity = entities.find(e => e.id === trigger.entity_id || e.entity_id === trigger.entity_id)
+			const entityName = entity ? entity.name || entity.original_name || entity.entity_id : trigger.entity_id
+			const name = entityName ? `${trigger.getName()} (${entityName})` : trigger.getName()
+			return ({ name, value: trigger.getId(), description: trigger.domain ?? '' })
 		})
 	})
 }
@@ -183,7 +190,7 @@ export async function load_area_options(
 	const cred = await this.getCredentials('homeAssistantWsApi');
 	return new HomeAssistant(cred.protocol, cred.host, cred.apiKey, this.logger).oneShot(async assistant => {
 		const components = await assistant.get_areas()
-		return components.map(area => ({ name: area.name, value: area.area_id }))
+		return components.map(area => ({ name: area.name || area.area_id, value: area.area_id }))
 	})
 }
 

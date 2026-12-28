@@ -135,10 +135,11 @@ export function readGenericCommand(
 	itemIndex?: number,
 ): { type: string; params: object } {
 	const invalid = (message: string) => new NodeOperationError(context.getNode(), message, { itemIndex });
-	const type = getParameter('type');
-	if (typeof type !== 'string' || !type.trim()) {
+	const rawType = getParameter('type');
+	if (typeof rawType !== 'string' || !rawType.trim()) {
 		throw invalid('Type is required');
 	}
+	const type = rawType.trim();
 
 	if (!getParameter('hasParameters')) return { type, params: {} };
 
@@ -157,7 +158,12 @@ export function readGenericCommand(
 	} else {
 		const fields = getParameter('bodyParameters.parameters');
 		if (!Array.isArray(fields)) throw invalid('No body parameters specified');
-		params = Object.fromEntries(fields.map(({ name, value }) => [name, value]));
+		// The editor starts with one blank row. A row without a name is not a parameter.
+		params = Object.fromEntries(
+			fields
+				.map(({ name, value }) => [String(name ?? '').trim(), value])
+				.filter(([name]) => name),
+		);
 	}
 
 	for (const key of ['id', 'type']) {

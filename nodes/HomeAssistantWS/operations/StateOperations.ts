@@ -1,6 +1,7 @@
-import { IDataObject, IExecuteFunctions, INodeExecutionData, INodeProperties } from "n8n-workflow";
-import { HomeAssistant } from "../HomeAssistant";
-import { mapResults } from "../utils";
+import { IDataObject, IExecuteFunctions, INodeExecutionData, INodeProperties, NodeOperationError } from "n8n-workflow";
+import { entityDomain, HomeAssistant, normalizeDomain } from "../HomeAssistant";
+import { State } from "../model/State";
+import { forEachItem, mapResults, ownCopy } from "../utils";
 
 
 
@@ -56,13 +57,14 @@ export const stateFields: INodeProperties[] = [
 						type: 'list',
 						typeOptions: {
 							searchable: true,
-							searchListMethod: 'search_component_options',
+							searchListMethod: 'search_entity_type_options',
 						},
 					},
 					{
-						displayName: 'By Name',
+						displayName: 'By ID',
 						name: 'name',
 						type: 'string',
+						placeholder: 'sensor',
 					},
 				],
 			},
@@ -84,9 +86,10 @@ export const stateFields: INodeProperties[] = [
 						},
 					},
 					{
-						displayName: 'By Name',
+						displayName: 'By ID',
 						name: 'name',
 						type: 'string',
+						placeholder: 'sensor.living_room_temperature',
 					},
 				],
 			},
@@ -108,9 +111,10 @@ export const stateFields: INodeProperties[] = [
 						},
 					},
 					{
-						displayName: 'By Name',
+						displayName: 'By ID',
 						name: 'name',
 						type: 'string',
+						placeholder: 'living_room',
 					},
 				],
 			},
@@ -126,23 +130,39 @@ export const stateFields: INodeProperties[] = [
 ]
 
 async function getStates(t: IExecuteFunctions, assistant: HomeAssistant, items: IDataObject[]): Promise<INodeExecutionData[][]> {
-	const filters = items.map((_, i) => ({
-		entityType: (t.getNodeParameter('additionalFields.entityType', i, '', { extractValue: true }) as string)?.trim(),
-		areaId: (t.getNodeParameter('additionalFields.areaId', i, '', { extractValue: true }) as string)?.trim(),
-		entityId: (t.getNodeParameter('additionalFields.entityId', i, '', { extractValue: true }) as string)?.trim(),
-		resolveEntities: t.getNodeParameter('additionalFields.resolveEntities', i, false),
-	}));
+	// The states are fetched once for all items, so the settings of every item are needed first.
+	// A setting that cannot be read fails its own item only.
+	const filters = items.map((_, i) => {
+		try {
+			return {
+				entityType: normalizeDomain(t.getNodeParameter('additionalFields.entityType', i, '', { extractValue: true })),
+				areaId: (t.getNodeParameter('additionalFields.areaId', i, '', { extractValue: true }) as string)?.trim(),
+				entityId: (t.getNodeParameter('additionalFields.entityId', i, '', { extractValue: true }) as string)?.trim(),
+				resolveEntities: t.getNodeParameter('additionalFields.resolveEntities', i, false),
+			};
+		} catch (error) {
+			return error as Error;
+		}
+	});
+	const resolve = filters.some((filter) => !(filter instanceof Error) && Boolean(filter.resolveEntities || filter.areaId));
 
-	const states = await assistant.get_states(filters.some((filter) => filter.resolveEntities || filter.areaId));
-	const results = filters.map(({ entityType, areaId, entityId, resolveEntities }) =>
-		states
+	let states: Promise<State[]> | undefined;
+	const results = await forEachItem(t, items, async (i) => {
+		const filter = filters[i];
+		if (filter instanceof Error) {
+			throw filter;
+		}
+		const { entityType, areaId, entityId, resolveEntities } = filter;
+		states ??= assistant.get_states(resolve);
+		const matching = (await states)
 			.filter((state) =>
 				(!areaId || (state.entity?.area_id ?? state.entity?.device?.area_id) === areaId) &&
-				(!entityType || state.entity_id.startsWith(`${entityType}.`)) &&
+				(!entityType || entityDomain(state.entity_id) === entityType) &&
 				(!entityId || state.entity_id === entityId),
 			)
-			.map(({ entity, ...state }) => resolveEntities ? { ...state, entity } : state),
-	);
+			.map(({ entity, ...state }) => resolveEntities ? { ...state, entity } : state);
+		return ownCopy(matching as IDataObject[], i);
+	});
 
 	return mapResults(t, items, results);
 }
@@ -155,6 +175,6 @@ export function executeStateOperation(t: IExecuteFunctions, assistant: HomeAssis
 		case 'list':
 			return getStates(t, assistant, items)
 		default:
-			throw new Error(`Unknown operation: ${operation}`);
+			throw new NodeOperationError(t.getNode(), `Unknown operation: ${operation}`);
 	}
 }

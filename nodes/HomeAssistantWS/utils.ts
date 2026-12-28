@@ -1,11 +1,57 @@
-import { IDataObject, IExecuteFunctions, INodeExecutionData } from "n8n-workflow";
+import { deepCopy, IDataObject, IExecuteFunctions, INodeExecutionData, NodeApiError, NodeOperationError } from "n8n-workflow";
 
 /** Both action nodes have one output. Keep each result linked to its source input. */
-export function mapResults(t: IExecuteFunctions, items: IDataObject[], results: IDataObject[][]): INodeExecutionData[][] {
+export function mapResults(t: IExecuteFunctions, items: unknown[], results: IDataObject[][]): INodeExecutionData[][] {
 	const output = items.flatMap((_, i) =>
-		t.helpers.constructExecutionMetaData(t.helpers.returnJsonArray(results[i]), {
-			itemData: { item: i },
-		}),
+		// Not returnJsonArray: it mistakes a result that has a "json" key for an item.
+		t.helpers.constructExecutionMetaData(
+			(results[i] ?? []).map((json) => ({ json })),
+			{ itemData: { item: i } },
+		),
 	);
 	return [output];
+}
+
+/**
+ * Runs an operation once per input item and collects the results in input order.
+ *
+ * A failure names its item. When the node is set to continue on failure, the item gets the error
+ * message as its result and the remaining items still run.
+ */
+export async function forEachItem(
+	t: IExecuteFunctions,
+	items: unknown[],
+	run: (itemIndex: number) => Promise<IDataObject[]>,
+): Promise<IDataObject[][]> {
+	const results: IDataObject[][] = [];
+	for (let i = 0; i < items.length; i++) {
+		try {
+			results.push(await run(i));
+		} catch (error) {
+			if (!t.continueOnFail()) {
+				throw itemError(t, error, i);
+			}
+			results.push([{ error: error?.message ?? String(error) }]);
+		}
+	}
+	return results;
+}
+
+function itemError(t: IExecuteFunctions, error: any, itemIndex: number): Error {
+	if (error instanceof NodeOperationError || error instanceof NodeApiError) {
+		return error;
+	}
+	// Home Assistant sends a code with its errors, such as not_found or unknown_command.
+	const description = error?.code ? `Home Assistant error code: ${error.code}` : undefined;
+	const nodeError = new NodeOperationError(t.getNode(), error, { itemIndex, description });
+	// n8n replaces messages it recognises, such as a refused connection, with a general one.
+	if (!description && error?.message && nodeError.message !== error.message) {
+		nodeError.description = error.message;
+	}
+	return nodeError;
+}
+
+/** Input items must not share objects: changing one in a later node would change the others. */
+export function ownCopy<T extends IDataObject[]>(data: T, itemIndex: number): T {
+	return itemIndex === 0 ? data : deepCopy(data);
 }

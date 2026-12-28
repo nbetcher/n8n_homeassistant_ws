@@ -9,7 +9,7 @@ import {
 	NodeConnectionType,
 } from 'n8n-workflow';
 import { HomeAssistant } from './HomeAssistant';
-import { mapResults } from './utils';
+import { forEachItem, mapResults } from './utils';
 import { credentialTest }  from './cred';
 
 import { genericNodeProperties, readGenericCommand } from './operations/GenericProperties';
@@ -59,21 +59,19 @@ export class HomeAssistantWsGeneric implements INodeType {
 		const assistant = new HomeAssistant(cred.protocol, cred.host, cred.apiKey, this.logger, {
 			requestTimeout: cred.requestTimeout,
 		});
-		const results: IDataObject[][] = [];
 		try {
-			for (let i = 0; i < items.length; i++) {
+			const results = await forEachItem(this, items, async (i) => {
 				const { type, params } = readGenericCommand(this, (name) => this.getNodeParameter(name, i, null), i);
 				if (this.getNodeParameter('response', i, true)) {
 					const result = await assistant.send_with_response(type, async (data) => data, params);
-					results.push(resultItems(result));
-				} else {
-					await assistant.send_no_response(type, params);
-					results.push([]);
+					return resultItems(result);
 				}
-			}
+				await assistant.send_no_response(type, params);
+				return [];
+			});
+			return mapResults(this, items, results);
 		} finally {
 			assistant.close();
 		}
-		return mapResults(this, items, results);
 	}
 }

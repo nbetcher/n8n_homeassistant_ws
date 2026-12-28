@@ -7,6 +7,9 @@ export class ConnectionError extends Error {}
 /** The server denied access during the upgrade or token exchange. */
 export class AuthenticationError extends Error {}
 
+/** A setting is wrong. Trying again cannot work until it is corrected. */
+export class ConfigurationError extends Error {}
+
 type EventHandler = (event: any) => void;
 
 interface PendingRequest {
@@ -188,13 +191,22 @@ export class SocketConnection {
 				break;
 			case 'event':
 				if (message.event !== null && typeof message.event === 'object') {
-					this.subscriptions.get(message.id)?.(message.event);
+					this.dispatch(message.id, message.event);
 				}
 				break;
 			case 'result':
 			case 'pong':
 				this.onResult(message);
 				break;
+		}
+	}
+
+	/** A handler that throws must not take the connection, or the process, down with it. */
+	private dispatch(id: number, event: any): void {
+		try {
+			this.subscriptions.get(id)?.(event);
+		} catch (error) {
+			this.logger.error(`Handling a Home Assistant event failed: ${error?.message ?? error}`);
 		}
 	}
 
@@ -226,6 +238,8 @@ export class SocketConnection {
 				.then(async () => ((await this.isRunning()) ? resolve() : undefined))
 				.catch(reject);
 		});
+		// Home Assistant has started in time. The wait that follows must not count against the limit.
+		clearTimeout(this.readyTimer);
 		await new Promise((resolve) => setTimeout(resolve, timing.settle));
 	}
 

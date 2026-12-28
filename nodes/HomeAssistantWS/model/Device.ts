@@ -28,6 +28,8 @@ export class Device {
 		return new Device(json);
 	}
 	constructor(data?: Partial<Device>) {
+		// Keep fields this class does not list, such as ones added by a newer Home Assistant.
+		Object.assign(this, data);
 		this.area_id = data?.area_id ?? '';
 		this.configuration_url = data?.configuration_url ?? null;
 		this.config_entries = data?.config_entries ?? [];

@@ -53,6 +53,8 @@ export class Config {
 	whitelist_external_urls: string[];
 
 	constructor(data?: Partial<Config>) {
+		// Keep fields this class does not list, such as ones added by a newer Home Assistant.
+		Object.assign(this, data);
 		this.allowlist_external_dirs = data?.allowlist_external_dirs ?? [];
 		this.allowlist_external_urls = data?.allowlist_external_urls ?? [];
 		this.components = data?.components ?? [];

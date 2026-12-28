@@ -17,11 +17,18 @@ export async function startTrigger(
 	subscribe: Subscribe,
 ): Promise<ITriggerResponse> {
 	const cred = await context.getCredentials('homeAssistantWsApi');
-	const assistant = new HomeAssistant(cred.protocol, cred.host, cred.apiKey, context.logger, {
-		reconnectDelay: cred.reconnectDelay ?? 5,
-		requestTimeout: cred.requestTimeout,
-	});
-	const onEvent = (event: any) => context.emit([context.helpers.returnJsonArray([event])]);
+	let assistant: HomeAssistant;
+	try {
+		assistant = new HomeAssistant(cred.protocol, cred.host, cred.apiKey, context.logger, {
+			reconnectDelay: cred.reconnectDelay ?? 5,
+			requestTimeout: cred.requestTimeout,
+		});
+	} catch (error) {
+		// A host or protocol that cannot work. Retrying would hide the mistake.
+		throw new NodeOperationError(context.getNode(), error);
+	}
+	// Not returnJsonArray: it mistakes an event that has a "json" key for an item.
+	const onEvent = (event: any) => context.emit([[{ json: event }]]);
 
 	let active = false;
 	let subscribed: Promise<void> | undefined;

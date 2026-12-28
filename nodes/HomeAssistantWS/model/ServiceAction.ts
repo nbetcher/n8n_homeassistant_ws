@@ -25,6 +25,8 @@ export class ServiceAction {
 	domain: string;
 
 	constructor(data?: Partial<ServiceAction>) {
+		// Keep fields this class does not list, such as ones added by a newer Home Assistant.
+		Object.assign(this, data);
 		this.name = data?.name ?? '';
 		this.description = data?.description ?? '';
 		this.fields = data?.fields ?? {};

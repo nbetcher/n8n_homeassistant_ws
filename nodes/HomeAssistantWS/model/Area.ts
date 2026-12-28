@@ -13,6 +13,8 @@ export class Area {
 	modified_at: number;
 
 	constructor(data?: Partial<Area>) {
+		// Keep fields this class does not list, such as ones added by a newer Home Assistant.
+		Object.assign(this, data);
 		this.aliases = data?.aliases ?? [];
 		this.area_id = data?.area_id ?? '';
 		this.floor_id = data?.floor_id ?? null;

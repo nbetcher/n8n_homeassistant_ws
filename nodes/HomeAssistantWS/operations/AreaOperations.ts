@@ -1,6 +1,6 @@
-import { IDataObject, IExecuteFunctions, INodeExecutionData, INodeProperties } from "n8n-workflow";
+import { IDataObject, IExecuteFunctions, INodeExecutionData, INodeProperties, NodeOperationError } from "n8n-workflow";
 import { HomeAssistant } from "../HomeAssistant";
-import { mapResults } from "../utils";
+import { forEachItem, mapResults, ownCopy } from "../utils";
 
 export const areaOperations: INodeProperties[] = [
 	{
@@ -29,21 +29,18 @@ export const areaOperations: INodeProperties[] = [
 export const areaFields: INodeProperties[] = []
 
 export async function executeAreaOperation(t: IExecuteFunctions, assistant: HomeAssistant, items: IDataObject[]): Promise<INodeExecutionData[][]> {
-	const results: IDataObject[][] = [];
 	const operation = t.getNodeParameter('operation', 0); // all operations are the same
 
 	switch (operation) {
 		case 'list': {
-			const areas = await assistant.get_areas() as any[];
-			for (let i = 0; i < items.length; i++) {
-				results.push(areas); // no need to get areas for each item, its all the same
-			}
-			break
+			// no need to get areas for each item, its all the same
+			let areas: Promise<IDataObject[]> | undefined;
+			return mapResults(t, items, await forEachItem(t, items, async (i) => {
+				areas ??= assistant.get_areas() as Promise<any[]>;
+				return ownCopy(await areas, i);
+			}));
 		}
 		default:
-			throw new Error('Invalid operation');
+			throw new NodeOperationError(t.getNode(), `Unknown operation: ${operation}`);
 	}
-
-
-	return mapResults(t, items, results);
 }

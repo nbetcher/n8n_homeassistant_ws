@@ -6,22 +6,30 @@ export async function homeAssistantWsApiTest(
 	credential: ICredentialsDecrypted,
 ): Promise<INodeCredentialTestResult> {
 	if (!credential.data?.host) {
-		return Promise.resolve({
+		return {
 			status: 'Error',
 			message: 'Host is required',
-		})
+		}
 	}
 	if (!credential.data?.apiKey) {
-		return Promise.resolve({
+		return {
 			status: 'Error',
-
 			message: 'API key is required',
-		})
+		}
 	}
-	const assistant = new HomeAssistant(credential.data.protocol, credential.data.host, credential.data.apiKey, this.logger)
-	await assistant.oneShot(a => a.get_states())
-	return Promise.resolve({
+	try {
+		const assistant = new HomeAssistant(credential.data.protocol, credential.data.host, credential.data.apiKey, this.logger)
+		// Home Assistant accepted the API key once the connection is ready.
+		await assistant.oneShot(a => a.waitForConnection())
+	} catch (error) {
+		// n8n expects the reason as a result. A thrown error would not reach the credential dialog.
+		return {
+			status: 'Error',
+			message: error?.message ?? String(error),
+		}
+	}
+	return {
 		status: 'OK',
 		message: 'Connection successful',
-	})
+	}
 }

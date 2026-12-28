@@ -10,6 +10,8 @@ export class Trigger {
 	metadata: any;
 
 	constructor(data?: Partial<Trigger>) {
+		// Keep fields this class does not list, such as ones added by a newer Home Assistant.
+		Object.assign(this, data);
 		this.platform = data?.platform ?? '';
 		this.domain = data?.domain ?? '';
 		this.device_id = data?.device_id ?? '';

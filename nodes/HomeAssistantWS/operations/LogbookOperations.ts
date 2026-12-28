@@ -1,6 +1,6 @@
-import { IDataObject, IExecuteFunctions, INodeExecutionData, INodeProperties } from "n8n-workflow";
+import { IDataObject, IExecuteFunctions, INodeExecutionData, INodeProperties, NodeOperationError } from "n8n-workflow";
 import { HomeAssistant } from "../HomeAssistant";
-import { mapResults } from "../utils";
+import { forEachItem, mapResults } from "../utils";
 
 
 export const logbookOperations: INodeProperties[] = [
@@ -102,23 +102,78 @@ export async function executeLogbookOperation(t: IExecuteFunctions, assistant: H
 
 	const operation = t.getNodeParameter("operation", 0) as string // all operations are the same
 
-	const results: IDataObject[][] = [];
-
 	switch (operation) {
-		case 'read': {
-			for (let i = 0; i < items.length; i++) {
-				const startTime = t.getNodeParameter("startTime", i);
-				const endTime = t.getNodeParameter("additionalFields.endTime", i, null);
+		case 'read':
+			return mapResults(t, items, await forEachItem(t, items, (i) => {
+				const timeZone = t.getTimezone();
+				const startTime = withTimeZone(t.getNodeParameter("startTime", i), timeZone);
+				if (!startTime) {
+					throw new NodeOperationError(t.getNode(), 'Start Time is required', { itemIndex: i });
+				}
+				const endTime = withTimeZone(t.getNodeParameter("additionalFields.endTime", i, null), timeZone);
 				const deviceIds = t.getNodeParameter("additionalFields.deviceIds", i, null);
 				const entityIds = t.getNodeParameter("additionalFields.entityIds", i, null);
 				const contextId = t.getNodeParameter("additionalFields.contextId", i, null);
 
-				const data = await assistant.get_logbook(startTime, endTime, deviceIds, entityIds, contextId)
-				results.push(data);
-			}
-			break;
-		}
+				return assistant.get_logbook(startTime, endTime, deviceIds, entityIds, contextId)
+			}));
+		default:
+			throw new NodeOperationError(t.getNode(), `Unknown operation: ${operation}`);
 	}
+}
 
-	return mapResults(t, items, results);
+/**
+ * n8n's date picker gives a time without a zone, meant in the time zone of the workflow. Home Assistant
+ * reads such a time in its own zone, so the zone is made explicit before it is sent.
+ */
+export function withTimeZone(value: unknown, timeZone: string): unknown {
+	if (value instanceof Date) {
+		return value.toISOString();
+	}
+	// A Luxon DateTime, which expressions such as $now produce.
+	if (value !== null && typeof value === 'object' && typeof (value as any).toISO === 'function') {
+		return (value as any).toISO();
+	}
+	if (typeof value !== 'string') {
+		return value;
+	}
+	const text = value.trim();
+	const parts = /^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2})(?::(\d{2})(?:\.(\d{1,3})\d*)?)?)?$/.exec(text);
+	if (!parts) {
+		// Empty, already has a zone, or a format that is left for Home Assistant to judge.
+		return text;
+	}
+	const [year, month, day, hour, minute, second] = parts.slice(1, 7).map((part) => Number(part ?? 0));
+	const milliseconds = Number((parts[7] ?? '0').padEnd(3, '0'));
+	const wallClock = Date.UTC(year, month - 1, day, hour, minute, second, milliseconds);
+	try {
+		// The offset depends on the moment, which depends on the offset. Two rounds settle it, except
+		// inside the hour that a change to daylight saving time skips.
+		let moment = wallClock - zoneOffset(wallClock, timeZone);
+		moment = wallClock - zoneOffset(moment, timeZone);
+		return new Date(moment).toISOString();
+	} catch {
+		// An unknown time zone name, or a date that does not exist.
+		return text;
+	}
+}
+
+/** How far the time zone is ahead of UTC at that moment, in milliseconds. */
+function zoneOffset(moment: number, timeZone: string): number {
+	const fields: Record<string, number> = {};
+	const format = new Intl.DateTimeFormat('en-US', {
+		timeZone,
+		hourCycle: 'h23',
+		year: 'numeric',
+		month: 'numeric',
+		day: 'numeric',
+		hour: 'numeric',
+		minute: 'numeric',
+		second: 'numeric',
+	});
+	for (const { type, value } of format.formatToParts(new Date(moment))) {
+		fields[type] = Number(value);
+	}
+	const local = Date.UTC(fields.year, fields.month - 1, fields.day, fields.hour, fields.minute, fields.second);
+	return local - Math.floor(moment / 1000) * 1000;
 }
