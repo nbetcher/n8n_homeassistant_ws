@@ -1,4 +1,5 @@
-import { INodeType, INodeTypeDescription, ITriggerFunctions, ITriggerResponse, NodeConnectionType } from "n8n-workflow";
+import { INodeType, INodeTypeDescription, ITriggerFunctions, ITriggerResponse } from "n8n-workflow";
+import { MAIN } from './connectionTypes';
 import { genericNodeProperties, readGenericCommand } from "./operations/GenericProperties";
 import { startTrigger } from "./startTrigger";
 import { credentialTest }  from './cred';
@@ -16,7 +17,7 @@ export class HomeAssistantWsGenericTrigger  implements INodeType {
 			name: 'Home Assistant Generic WS Trigger',
 		},
 		inputs: [],
-		outputs: [NodeConnectionType.Main],
+		outputs: [MAIN],
 
 		credentials: [
 			{

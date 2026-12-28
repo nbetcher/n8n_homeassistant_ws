@@ -1,4 +1,5 @@
-import { INodeType, INodeTypeDescription, ITriggerFunctions, ITriggerResponse, NodeConnectionType } from "n8n-workflow";
+import { INodeType, INodeTypeDescription, ITriggerFunctions, ITriggerResponse } from "n8n-workflow";
+import { MAIN } from './connectionTypes';
 import { load_device_options, load_entity_options, load_trigger_options } from "./loadOptions";
 import { startTrigger } from "./startTrigger";
 import { credentialTest }  from './cred';
@@ -16,7 +17,7 @@ export class HomeAssistantWsTrigger implements INodeType {
 			name: 'Home Assistant WS Trigger',
 		},
 		inputs: [],
-		outputs: [NodeConnectionType.Main],
+		outputs: [MAIN],
 		properties: [
 			{
 				displayName: 'Resource',

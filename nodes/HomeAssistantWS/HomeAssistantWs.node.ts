@@ -5,9 +5,9 @@ import {
 	INodeExecutionData,
 	INodeType,
 	INodeTypeDescription,
-	NodeConnectionType,
 	NodeOperationError,
 } from 'n8n-workflow';
+import { MAIN } from './connectionTypes';
 import { HomeAssistant } from './HomeAssistant';
 import { load_area_options, load_device_options, load_entity_options, load_entity_type_options, load_service_domain_options, load_service_options, search_area_options, search_device_options, search_entity_options, search_entity_type_options, search_service_domain_options, search_service_options, search_trigger_options } from './loadOptions';
 import { areaFields, areaOperations, executeAreaOperation } from './operations/AreaOperations';
@@ -37,8 +37,8 @@ export class HomeAssistantWs implements INodeType {
 			name: 'Home Assistant WS',
 		},
 		usableAsTool: true,
-		inputs: [NodeConnectionType.Main],
-		outputs: [NodeConnectionType.Main],
+		inputs: [MAIN],
+		outputs: [MAIN],
 		credentials: [
 			{
 				name: 'homeAssistantWsApi',

@@ -6,8 +6,8 @@ import {
 	INodeExecutionData,
 	INodeType,
 	INodeTypeDescription,
-	NodeConnectionType,
 } from 'n8n-workflow';
+import { MAIN } from './connectionTypes';
 import { HomeAssistant } from './HomeAssistant';
 import { forEachItem, mapResults } from './utils';
 import { credentialTest }  from './cred';
@@ -34,8 +34,8 @@ export class HomeAssistantWsGeneric implements INodeType {
 			name: 'Home Assistant Generic WS',
 		},
 		usableAsTool: true,
-		inputs: [NodeConnectionType.Main],
-		outputs: [NodeConnectionType.Main],
+		inputs: [MAIN],
+		outputs: [MAIN],
 		credentials: [
 			{
 				name: 'homeAssistantWsApi',
