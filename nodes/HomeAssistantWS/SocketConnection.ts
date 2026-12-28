@@ -54,7 +54,8 @@ export class SocketConnection {
 		private readonly logger: Logger,
 	) {
 		this.logger.info(`connection to ${url}`);
-		this.ws = new WebSocket(url, { followRedirects: true, handshakeTimeout: timing.handshake });
+		// The API key is sent in a message, so redirect header stripping cannot protect it.
+		this.ws = new WebSocket(url, { followRedirects: false, handshakeTimeout: timing.handshake });
 
 		this.closed = new Promise((resolve) => {
 			this.ws.on('close', (code: number, reason: Buffer) => {
@@ -72,6 +73,10 @@ export class SocketConnection {
 		// Handling this event makes us responsible for aborting the failed handshake.
 		this.ws.on('unexpected-response', (_request, { statusCode }) => {
 			const message = `Home Assistant WebSocket upgrade failed (HTTP ${statusCode})`;
+			if (statusCode && statusCode >= 300 && statusCode < 400) {
+				this.fail(new AuthenticationError(`${message}. Redirects are disabled. Configure the final WebSocket host and protocol.`));
+				return;
+			}
 			this.fail(statusCode === 401 || statusCode === 403
 				? new AuthenticationError(message)
 				: new ConnectionError(message));
@@ -118,7 +123,7 @@ export class SocketConnection {
 		}
 		const id = this.nextId++;
 		this.logger.debug(`send ${id} ${type}`);
-		this.ws.send(JSON.stringify({ type, id, ...params }));
+		this.ws.send(JSON.stringify({ ...params, type, id }));
 		return id;
 	}
 
@@ -163,6 +168,11 @@ export class SocketConnection {
 			return;
 		}
 
+		if (typeof message?.type !== 'string') {
+			this.fail(new ConnectionError('Home Assistant sent a message without a valid type'));
+			return;
+		}
+
 		switch (message.type) {
 			case 'auth_required':
 				this.ws.send(JSON.stringify({ type: 'auth', access_token: this.accessToken }));
@@ -177,7 +187,9 @@ export class SocketConnection {
 				this.fail(new AuthenticationError(`Home Assistant rejected the API key: ${message.message}`));
 				break;
 			case 'event':
-				this.subscriptions.get(message.id)?.(message.event);
+				if (message.event !== null && typeof message.event === 'object') {
+					this.subscriptions.get(message.id)?.(message.event);
+				}
 				break;
 			case 'result':
 			case 'pong':

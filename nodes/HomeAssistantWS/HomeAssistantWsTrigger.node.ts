@@ -118,7 +118,8 @@ export class HomeAssistantWsTrigger implements INodeType {
 				case 'state': {
 					const entityId = this.getNodeParameter('entityId', null, {});
 					await assistant.subscribe_events('state_changed', (event) => {
-						if (!entityId || event.data.entity_id == entityId) {
+						const changedId = event.data?.entity_id;
+						if (typeof changedId === 'string' && (!entityId || changedId === entityId)) {
 							onEvent(event);
 						}
 					});

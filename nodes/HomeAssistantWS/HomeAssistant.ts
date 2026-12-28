@@ -166,7 +166,7 @@ export class HomeAssistant extends EventEmitter {
 						return entity;
 					})
 					.filter(item => {
-						const inArea = !areaId || areaId.trim() === '' || item.area_id === areaId || item.device?.area_id === areaId;
+						const inArea = !areaId?.trim() || (item.area_id ?? item.device?.area_id) === areaId;
 						const inType = !entityType || entityType.trim() === '' || item.entity_type === entityType;
 
 						const inDevice = !deviceId || deviceId.trim() === '' || item.device_id === deviceId;

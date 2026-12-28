@@ -52,7 +52,7 @@ export async function executeCategoryOperations(t: IExecuteFunctions, assistant:
 	switch (operation) {
 		case 'list': {
 			for (let i = 0; i < items.length; i++) {
-				const scopeParam = t.getNodeParameter("categoryScope", 0)
+				const scopeParam = t.getNodeParameter("categoryScope", i)
 				const categories = await assistant.get_categories(scopeParam as string);
 
 				results.push(categories);

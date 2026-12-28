@@ -169,9 +169,7 @@ export async function executeServiceActionOperation(t: IExecuteFunctions, assist
 			for (let i = 0; i < items.length; i++) {
 				const serviceDomain = t.getNodeParameter("serviceDomainId", i, '', {extractValue: true}) as string;
 				const data = await assistant.get_service_actions(serviceDomain)
-				for (let i = 0; i < items.length; i++) {
-					results.push(data as any[]);
-				}
+				results.push(data as any[]);
 			}
 
 			break;

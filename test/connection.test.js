@@ -7,6 +7,7 @@ const { WebSocketServer } = require('ws');
 const NODES = '../dist/nodes/HomeAssistantWS/';
 const { timing } = require(NODES + 'SocketConnection');
 const { HomeAssistantWs } = require(NODES + 'HomeAssistantWs.node');
+const { HomeAssistantWsGeneric } = require(NODES + 'HomeAssistantWsGeneric.node');
 const { HomeAssistantWsTrigger } = require(NODES + 'HomeAssistantWsTrigger.node');
 const { HomeAssistantWsGenericTrigger } = require(NODES + 'HomeAssistantWsGenericTrigger.node');
 const { credentialTest } = require(NODES + 'cred');
@@ -48,6 +49,7 @@ class FakeHomeAssistant {
 	rejectToken = false;
 	upgradeStatus = 101;
 	attempts = 0;
+	results = {};
 	/** Commands to ignore, refuse or drop the connection on. */
 	ignore = new Set();
 	refuse = new Set();
@@ -60,6 +62,7 @@ class FakeHomeAssistant {
 			host: '127.0.0.1',
 			verifyClient: (_info, done) => {
 				this.attempts++;
+				if (this.redirect) return done(false, 302, 'Found', { Location: this.redirect });
 				done(this.upgradeStatus === 101, this.upgradeStatus);
 			},
 		});
@@ -103,8 +106,11 @@ class FakeHomeAssistant {
 				get_config: { state: this.running ? 'RUNNING' : 'STARTING', components: [] },
 				get_states: [],
 				get_services: {},
+				echo: params,
 				call_service: { context: { id: 'done' } },
+				'config/category_registry/list': [{ scope: params.scope }],
 				'device_automation/trigger/list': [BUTTON_JSON],
+				...this.results,
 			};
 			reply({ type: 'result', success: true, result: results[type] ?? null });
 		});
@@ -176,21 +182,26 @@ async function assertReceivesEventsOnce(ha, run) {
 }
 
 function callService(ha) {
-	const parameters = {
+	return execute(ha, [{
 		resource: 'serviceAction',
 		operation: 'execute',
 		serviceDomainId: 'lock',
 		serviceId: 'unlock',
 		serviceAttributeFields: { value: { entity_id: 'lock.door' } },
 		additionalFields: {},
-	};
-	return new HomeAssistantWs().execute.call({
-		getInputData: () => [{ json: {} }],
-		getNodeParameter: (name) => parameters[name],
+	}]);
+}
+
+function execute(ha, parameters, Node = HomeAssistantWs) {
+	return new Node().execute.call({
+		getInputData: () => parameters.map(() => ({ json: {} })),
+		getNode: () => ({ name: 'Action', type: 'test', typeVersion: 1, parameters: {} }),
+		getNodeParameter: (name, index, fallback) => parameters[index][name] ?? fallback,
 		getCredentials: ha.credentials,
 		helpers: {
 			returnJsonArray: (items) => [].concat(items).map((json) => ({ json })),
-			constructExecutionMetaData: (items) => items,
+			constructExecutionMetaData: (items, { itemData }) =>
+				items.map((item) => ({ ...item, pairedItem: itemData })),
 		},
 		logger,
 	});
@@ -210,6 +221,29 @@ function scenario(name, test) {
 }
 
 describe('triggers', { concurrency: true }, () => {
+	scenario('do not follow a redirect to another WebSocket server', async (ha, start) => {
+		const other = await FakeHomeAssistant.start();
+		try {
+			ha.redirect = `ws://127.0.0.1:${other.port}/api/websocket`;
+			await assert.rejects(start(), /Redirects are disabled/);
+			assert.strictEqual(other.attempts, 0);
+		} finally {
+			await other.down();
+		}
+	});
+
+	scenario('ignore malformed state events and reconnect after an invalid envelope', async (ha, start) => {
+		const run = await start();
+		const [client] = ha.clients;
+		const [, id] = client.subscriptions[0];
+		client.send(JSON.stringify({ type: 'event', id, event: {} }));
+		client.send(JSON.stringify({ type: 'event', id, event: null }));
+		client.send('null');
+		await eventually(() => ha.connections === 2 && ha.subscribed, 'resubscription');
+		assert.strictEqual(run.events, 0);
+		await assertReceivesEventsOnce(ha, run);
+	});
+
 	scenario('ignore a subscription refusal in flight at shutdown', async (ha, start) => {
 		const run = await start();
 		ha.refuse.add('subscribe_events');
@@ -251,6 +285,14 @@ describe('triggers', { concurrency: true }, () => {
 		const generic = (params) => start({ Node: HomeAssistantWsGenericTrigger, params });
 		await assert.rejects(generic({ type: '' }), /Type is required/);
 		await assert.rejects(generic({ jsonBody: '{' }), /JSON/);
+		for (const jsonBody of ['null', '[]', 'false']) {
+			await assert.rejects(generic({ jsonBody }), /must be an object/);
+		}
+		await assert.rejects(generic({ jsonBody: '{"id":7}' }), /"id" is reserved/);
+		await assert.rejects(generic({
+			specifyBody: 'keypair',
+			'bodyParameters.parameters': [{ name: 'type', value: 'call_service' }],
+		}), /"type" is reserved/);
 	});
 
 	scenario('receive the events of their entity', async (ha, start) => {
@@ -429,6 +471,64 @@ describe('triggers', { concurrency: true }, () => {
 describe('actions', { concurrency: true }, () => {
 	const assertClosed = (ha) => eventually(() => ha.clients.size === 0, 'close', 1000);
 
+	scenario('put all generic results on one output with the original input indexes', async (ha) => {
+		ha.results = { readings: [{ value: 1 }, { value: 2 }], count: 0, empty: null };
+		const output = await execute(ha, [
+			{ type: 'readings' },
+			{ type: 'get_states' },
+			{ type: 'count' },
+			{ type: 'empty' },
+			{ type: 'echo', hasParameters: true, specifyBody: 'json', jsonBody: { value: 3 } },
+			{ type: 'echo', response: false },
+		], HomeAssistantWsGeneric);
+		assert.deepStrictEqual(output, [[
+			{ json: { value: 1 }, pairedItem: { item: 0 } },
+			{ json: { value: 2 }, pairedItem: { item: 0 } },
+			{ json: { result: 0 }, pairedItem: { item: 2 } },
+			{ json: { result: null }, pairedItem: { item: 3 } },
+			{ json: { value: 3 }, pairedItem: { item: 4 } },
+		]]);
+		await assertClosed(ha);
+	});
+
+	scenario('evaluate service domains and category scopes for each item', async (ha) => {
+		ha.results.get_services = { light: { turn_on: {} }, switch: { turn_off: {} } };
+		const [services] = await execute(ha, ['light', 'switch'].map((serviceDomainId) => ({
+			resource: 'serviceAction', operation: 'list', serviceDomainId,
+		})));
+		assert.deepStrictEqual(services.map((item) => item.json.domain), ['light', 'switch']);
+		const [categories] = await execute(ha, ['automation', 'script'].map((categoryScope) => ({
+			resource: 'category', operation: 'list', categoryScope,
+		})));
+		assert.deepStrictEqual(categories.map((item) => item.json.scope), ['automation', 'script']);
+	});
+
+	scenario('share state data without mixing area, domain or resolution settings', async (ha) => {
+		ha.results['config/device_registry/list'] = [{ id: 'dev', area_id: 'kitchen' }];
+		ha.results['config/entity_registry/list'] = [
+			{ entity_id: 'light.bulb', device_id: 'dev' },
+			{ entity_id: 'sensor.temp', device_id: 'dev', area_id: 'hall' },
+			{ entity_id: 'sensor_extra.temp', device_id: 'dev', area_id: 'hall' },
+		];
+		ha.results.get_states = ha.results['config/entity_registry/list'].map(({ entity_id }) => ({ entity_id }));
+		const list = (resource, area, domain = '', resolve = false) => ({
+			resource, operation: 'list',
+			'additionalFields.areaId': area,
+			'additionalFields.entityType': domain,
+			'additionalFields.resolveEntities': resolve,
+		});
+		const [states] = await execute(ha, [
+			list('state', 'kitchen'),
+			list('state', 'hall', 'sensor', true),
+			list('state', 'light'),
+		]);
+		assert.deepStrictEqual(states.map(({ json }) => json.entity_id), ['light.bulb', 'sensor.temp']);
+		assert.ok(!('entity' in states[0].json));
+		assert.strictEqual(states[1].json.entity.area_id, 'hall');
+		const [entities] = await execute(ha, [list('entity', 'kitchen')]);
+		assert.deepStrictEqual(entities.map(({ json }) => json.entity_id), ['light.bulb']);
+	});
+
 	scenario('return the result and close the connection', async (ha) => {
 		const result = await callService(ha);
 		assert.match(JSON.stringify(result), /done/);
@@ -461,6 +561,21 @@ describe('actions', { concurrency: true }, () => {
 });
 
 describe('editor helpers', { concurrency: true }, () => {
+	scenario('load selectorless fields and nested service sections', async (ha) => {
+		ha.results.get_services = { script: { demo: { fields: {
+			message: { name: 'Message' },
+			options: { fields: { volume: { selector: { number: {} } } } },
+		} } } };
+		const { fields } = await getMappingColumns.call({
+			getNodeParameter: (name) => name === 'serviceDomainId' ? 'script' : 'demo',
+			getCredentials: ha.credentials,
+			logger,
+		});
+		assert.deepStrictEqual(fields.map(({ id, type }) => [id, type]), [
+			['message', 'string'], ['volume', 'number'],
+		]);
+	});
+
 	scenario('testing the credential closes the connection', async (ha) => {
 		const result = await credentialTest.homeAssistantWsApiTest.call({ logger }, { data: await ha.credentials() });
 		assert.strictEqual(result.status, 'OK');

@@ -1,23 +1,25 @@
 
 
 import {
+	IDataObject,
 	IExecuteFunctions,
 	INodeExecutionData,
 	INodeType,
 	INodeTypeDescription,
 	NodeConnectionType,
-	NodeOperationError,
 } from 'n8n-workflow';
 import { HomeAssistant } from './HomeAssistant';
-import {  mapResults } from './utils';
+import { mapResults } from './utils';
 import { credentialTest }  from './cred';
 
-import { genericNodeProperties, parseQueryParams } from './operations/GenericProperties';
+import { genericNodeProperties, readGenericCommand } from './operations/GenericProperties';
 
-export type QueryParameter = {
-	name: string;
-	value: string;
-};
+function resultItems(result: unknown): IDataObject[] {
+	const values = Array.isArray(result) ? result : [result];
+	return values.map((value) =>
+		value !== null && typeof value === 'object' && !Array.isArray(value) ? value : { result: value },
+	);
+}
 
 export class HomeAssistantWsGeneric implements INodeType {
 	description: INodeTypeDescription = {
@@ -52,61 +54,26 @@ export class HomeAssistantWsGeneric implements INodeType {
 	}
 
 	async execute(this: IExecuteFunctions): Promise<INodeExecutionData[][]> {
-
-
-
+		const items = this.getInputData();
 		const cred = await this.getCredentials('homeAssistantWsApi');
 		const assistant = new HomeAssistant(cred.protocol, cred.host, cred.apiKey, this.logger, {
 			requestTimeout: cred.requestTimeout,
-		})
-		const items = this.getInputData();
-
-		let results: INodeExecutionData[][] = [];
-
+		});
+		const results: IDataObject[][] = [];
 		try {
 			for (let i = 0; i < items.length; i++) {
-				const type = this.getNodeParameter('type', i, null)
-
-				if (!type) {
-					throw new NodeOperationError(this.getNode(), 'Type is required')
+				const { type, params } = readGenericCommand(this, (name) => this.getNodeParameter(name, i, null), i);
+				if (this.getNodeParameter('response', i, true)) {
+					const result = await assistant.send_with_response(type, async (data) => data, params);
+					results.push(resultItems(result));
+				} else {
+					await assistant.send_no_response(type, params);
+					results.push([]);
 				}
-
-				const hasResponse = this.getNodeParameter('response', i, true)
-				const hasParameters = this.getNodeParameter('hasParameters', i, false)
-				const bodyParameters = this.getNodeParameter(
-					'bodyParameters.parameters',
-					i,
-					null,
-				);
-
-				const jsonBodyParameter = this.getNodeParameter('jsonBody', i, null) as string;
-
-				let queryParams: any = parseQueryParams(
-					this,
-					hasParameters as boolean,
-					bodyParameters,
-					jsonBodyParameter, {
-					itemIndex: i
-				});
-
-				if(hasResponse){
-					const result = await assistant.send_with_response<any>(
-						type as string,
-						d => Promise.resolve(d),
-						queryParams
-					)
-					results.push(this.helpers.returnJsonArray(result))
-				}else{
-					await assistant.send_no_response(type as string, queryParams)
-					results.push(this.helpers.returnJsonArray([]))
-				}
-
 			}
 		} finally {
 			assistant.close();
 		}
-
 		return mapResults(this, items, results);
-
 	}
 }

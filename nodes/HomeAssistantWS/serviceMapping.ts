@@ -1,6 +1,5 @@
 import { ILoadOptionsFunctions, INodePropertyOptions, ResourceMapperField, ResourceMapperFields } from "n8n-workflow";
 import { HomeAssistant } from "./HomeAssistant";
-import { ServiceAction } from "./model/ServiceAction";
 
 
 export async function getMappingColumns(
@@ -11,7 +10,7 @@ export async function getMappingColumns(
 	const serviceId = this.getNodeParameter('serviceId', null, { extractValue: true }) as string;
 
 
-	let fields: ResourceMapperField[] = [];
+	const fields: ResourceMapperField[] = [];
 
 	if (!serviceDomainId || !serviceId) {
 		return Promise.resolve({
@@ -43,33 +42,24 @@ export async function getMappingColumns(
 				});
 			}
 
-			for (let f in service.fields) {
-				if (f != 'advanced_fields') {
-					fields.push(createMappedField(service, f, service.fields[f]));
-				}
-			}
-
-			for (let f in service.fields?.advanced_fields?.fields) {
-
-				fields.push(createMappedField(service, f, service.fields?.advanced_fields?.fields[f]));
-			}
-
+			addFields(fields, service.fields);
 		}
-
-
-		return Promise.resolve({
-			fields: fields,
-			// emptyFieldsNotice: 'No fields found',
-		});
+		return { fields };
 	}
-
-
-
 }
-function createMappedField(service: ServiceAction, f: string, fieldDesc: any): any {
 
+function addFields(fields: ResourceMapperField[], definitions: Record<string, any> = {}): void {
+	for (const [id, field] of Object.entries(definitions)) {
+		if (field?.fields) {
+			addFields(fields, field.fields);
+		} else {
+			fields.push(createMappedField(id, field ?? {}));
+		}
+	}
+}
 
-	const type = Object.keys(fieldDesc.selector)[0];
+function createMappedField(f: string, fieldDesc: any): ResourceMapperField {
+	const type = Object.keys(fieldDesc.selector ?? {})[0];
 
 	let fieldType:any = {
 		type: "string"

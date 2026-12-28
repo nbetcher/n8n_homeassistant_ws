@@ -88,6 +88,8 @@ Provides access to any WebSocket command not covered by the main node.
 - Optional response handling
 - Dynamic parameter support
 
+Each object in a response becomes an output item. Scalar and null results appear under `result`. When a node processes several inputs, it sends all results to the same output and links each result to its input.
+
 #### 4. **Home Assistant WS Generic Trigger** (Generic Trigger Node)
 Subscribe to any WebSocket event type not covered by the main trigger node.
 
@@ -96,9 +98,11 @@ Subscribe to any WebSocket event type not covered by the main trigger node.
 - Support for parameters via key-value pairs or JSON
 - Real-time event streaming
 
+For both generic nodes, set the command in **Type**. Supply parameters as key-value pairs or a JSON object. The top-level keys `type` and `id` are reserved for the command and its request ID.
+
 ## Credentials
 
-Refer to [Core Home Assistant Docs](https://docs.n8n.io/integrations/builtin/credentials/homeassistant/) for the Credentials
+See the [Home Assistant credential guide](https://docs.n8n.io/integrations/builtin/credentials/homeassistant/). Configure the final WebSocket host and protocol directly. The nodes refuse redirects to keep your API key on the configured server. If a proxy returns HTTP 401 or 403, triggers report the access failure to n8n and stop reconnecting.
 
 Two more settings control how the nodes deal with an unavailable Home Assistant:
 

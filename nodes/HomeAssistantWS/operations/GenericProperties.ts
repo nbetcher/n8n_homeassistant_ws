@@ -1,5 +1,4 @@
-import { FunctionsBase, INodeProperties, NodeOperationError, NodeParameterValueType } from "n8n-workflow";
-import { QueryParameter } from "../HomeAssistantWsGeneric.node";
+import { FunctionsBase, INodeProperties, NodeOperationError } from "n8n-workflow";
 
 export function genericNodeProperties(withResponseOption: boolean): INodeProperties[] {
 
@@ -130,34 +129,41 @@ export function genericNodeProperties(withResponseOption: boolean): INodePropert
 
 
 
-export function parseQueryParams(t: FunctionsBase, hasParameters: boolean, bodyParameters: object | NodeParameterValueType, jsonBodyParameter: string, errorInfo?: any) {
-	let queryParams: any;
+export function readGenericCommand(
+	context: FunctionsBase,
+	getParameter: (name: string) => unknown,
+	itemIndex?: number,
+): { type: string; params: object } {
+	const invalid = (message: string) => new NodeOperationError(context.getNode(), message, { itemIndex });
+	const type = getParameter('type');
+	if (typeof type !== 'string' || !type.trim()) {
+		throw invalid('Type is required');
+	}
 
-	if (hasParameters) {
+	if (!getParameter('hasParameters')) return { type, params: {} };
 
-		if (bodyParameters) {
-			const params = bodyParameters as QueryParameter[];
-			queryParams = {};
-			for (let param of params) {
-				queryParams[param.name] = param.value;
-			}
+	let params: object;
+	if (getParameter('specifyBody') === 'json') {
+		let body = getParameter('jsonBody');
+		try {
+			if (typeof body === 'string') body = JSON.parse(body);
+		} catch {
+			throw invalid('JSON parameter needs to be valid JSON');
+		}
+		if (!body || typeof body !== 'object' || Array.isArray(body)) {
+			throw invalid('JSON parameters must be an object');
+		}
+		params = body;
+	} else {
+		const fields = getParameter('bodyParameters.parameters');
+		if (!Array.isArray(fields)) throw invalid('No body parameters specified');
+		params = Object.fromEntries(fields.map(({ name, value }) => [name, value]));
+	}
 
-		} else if (jsonBodyParameter) {
-			if (typeof jsonBodyParameter !== 'object' && jsonBodyParameter !== null) {
-				queryParams = JSON.parse(jsonBodyParameter);
-
-
-			} else {
-				throw new NodeOperationError(
-					t.getNode(),
-					'JSON parameter needs to be valid JSON',
-					errorInfo
-				);
-			}
-
-		} else {
-			throw new NodeOperationError(t.getNode(), 'No body parameters specified');
+	for (const key of ['id', 'type']) {
+		if (Object.prototype.hasOwnProperty.call(params, key)) {
+			throw invalid(`Parameter "${key}" is reserved by the WebSocket protocol`);
 		}
 	}
-	return queryParams;
+	return { type, params };
 }

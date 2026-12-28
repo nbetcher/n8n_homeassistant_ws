@@ -1,5 +1,5 @@
-import { INodeType, INodeTypeDescription, ITriggerFunctions, ITriggerResponse, NodeConnectionType, NodeOperationError } from "n8n-workflow";
-import { genericNodeProperties, parseQueryParams } from "./operations/GenericProperties";
+import { INodeType, INodeTypeDescription, ITriggerFunctions, ITriggerResponse, NodeConnectionType } from "n8n-workflow";
+import { genericNodeProperties, readGenericCommand } from "./operations/GenericProperties";
 import { startTrigger } from "./startTrigger";
 import { credentialTest }  from './cred';
 
@@ -37,19 +37,9 @@ export class HomeAssistantWsGenericTrigger  implements INodeType {
 	}
 
 	async trigger(this: ITriggerFunctions): Promise<ITriggerResponse> {
-		const type = this.getNodeParameter('type', null);
-		if (typeof type !== 'string' || !type.trim()) {
-			throw new NodeOperationError(this.getNode(), 'Type is required');
-		}
-
-		const queryParams = parseQueryParams(
-			this,
-			this.getNodeParameter('hasParameters', false) as boolean,
-			this.getNodeParameter('bodyParameters.parameters', null),
-			this.getNodeParameter('jsonBody', null) as string,
-		);
+		const { type, params } = readGenericCommand(this, (name) => this.getNodeParameter(name, null));
 		return startTrigger(this, (assistant, onEvent) =>
-			assistant.subscribe_generic(type, queryParams, onEvent),
+			assistant.subscribe_generic(type, params, onEvent),
 		);
 	}
 }
