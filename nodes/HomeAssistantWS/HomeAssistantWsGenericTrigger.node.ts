@@ -1,10 +1,10 @@
-import { INodeType, INodeTypeDescription, ITriggerFunctions, ITriggerResponse } from "n8n-workflow";
+import { INodeType, INodeTypeDescription, ITriggerFunctions, ITriggerResponse } from 'n8n-workflow';
 import { MAIN } from './connectionTypes';
-import { genericNodeProperties, readGenericCommand } from "./operations/GenericProperties";
-import { startTrigger } from "./startTrigger";
-import { credentialTest }  from './cred';
+import { genericNodeProperties, readGenericCommand } from './operations/GenericProperties';
+import { startTrigger } from './startTrigger';
+import { credentialTest } from './cred';
 
-export class HomeAssistantWsGenericTrigger  implements INodeType {
+export class HomeAssistantWsGenericTrigger implements INodeType {
 	description: INodeTypeDescription = {
 		displayName: 'Home Assistant Generic WS Trigger',
 		name: 'homeAssistantWsGenericTrigger',
@@ -23,19 +23,16 @@ export class HomeAssistantWsGenericTrigger  implements INodeType {
 			{
 				name: 'homeAssistantWsApi',
 				required: true,
-				testedBy: 'homeAssistantWsApiTest'
+				testedBy: 'homeAssistantWsApiTest',
 			},
 		],
 
-		properties: [
-			...genericNodeProperties(false)
-		]
-
-	}
+		properties: [...genericNodeProperties(false)],
+	};
 
 	methods = {
-			credentialTest
-	}
+		credentialTest,
+	};
 
 	async trigger(this: ITriggerFunctions): Promise<ITriggerResponse> {
 		const { type, params } = readGenericCommand(this, (name) => this.getNodeParameter(name, null));

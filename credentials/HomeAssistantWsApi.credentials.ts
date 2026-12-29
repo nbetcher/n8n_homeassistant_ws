@@ -1,8 +1,4 @@
-import {
-	ICredentialType,
-	INodeProperties,
-} from 'n8n-workflow';
-
+import { ICredentialType, INodeProperties } from 'n8n-workflow';
 
 export class HomeAssistantWsApi implements ICredentialType {
 	name = 'homeAssistantWsApi';
@@ -25,7 +21,8 @@ export class HomeAssistantWsApi implements ICredentialType {
 			// ws matches the default host below, which is Home Assistant's own unencrypted port. It is also
 			// what credentials used before this setting existed, and n8n gives those the default.
 			default: 'ws',
-			description: 'Use wss when Home Assistant is reached over HTTPS, for example through a reverse proxy',
+			description:
+				'Use wss when Home Assistant is reached over HTTPS, for example through a reverse proxy',
 		},
 		{
 			displayName: 'Host',
@@ -33,7 +30,8 @@ export class HomeAssistantWsApi implements ICredentialType {
 			type: 'string',
 			default: 'homeassistant.local:8123',
 			placeholder: 'homeassistant.local:8123',
-			description: 'Host name and port, without http://. A path is only needed behind a reverse proxy that serves Home Assistant under one.',
+			description:
+				'Host name and port, without http://. A path is only needed behind a reverse proxy that serves Home Assistant under one.',
 		},
 		{
 			displayName: 'API Key',
@@ -53,7 +51,8 @@ export class HomeAssistantWsApi implements ICredentialType {
 				minValue: 1,
 			},
 			default: 5,
-			description: 'How long triggers wait between attempts to reconnect to Home Assistant. They keep trying until it is back.',
+			description:
+				'How long triggers wait between attempts to reconnect to Home Assistant. They keep trying until it is back.',
 		},
 		{
 			displayName: 'Request Timeout (Seconds)',
@@ -63,7 +62,8 @@ export class HomeAssistantWsApi implements ICredentialType {
 				minValue: 1,
 			},
 			default: 30,
-			description: 'How long actions and editor dropdowns wait for Home Assistant to answer. Increase it if you call scripts or services that take longer to finish.',
+			description:
+				'How long actions and editor dropdowns wait for Home Assistant to answer. Increase it if you call scripts or services that take longer to finish.',
 		},
 	];
 	documentationUrl = 'https://developers.home-assistant.io/docs/api/websocket';

@@ -88,17 +88,25 @@ export class SocketConnection {
 		this.ws.on('unexpected-response', (_request, { statusCode }) => {
 			const message = `Home Assistant WebSocket upgrade failed (HTTP ${statusCode})`;
 			if (statusCode && statusCode >= 300 && statusCode < 400) {
-				this.fail(new AccessError(`${message}. Redirects are disabled. Configure the final WebSocket host and protocol.`));
+				this.fail(
+					new AccessError(
+						`${message}. Redirects are disabled. Configure the final WebSocket host and protocol.`,
+					),
+				);
 				return;
 			}
-			this.fail(statusCode === 401 || statusCode === 403
-				? new AccessError(message)
-				: new ConnectionError(message));
+			this.fail(
+				statusCode === 401 || statusCode === 403
+					? new AccessError(message)
+					: new ConnectionError(message),
+			);
 		});
 
 		// 'close' always follows 'error'.
 		this.ws.on('error', (error: Error) => {
-			this.failure ??= new ConnectionError(`The connection to Home Assistant failed: ${error.message}`);
+			this.failure ??= new ConnectionError(
+				`The connection to Home Assistant failed: ${error.message}`,
+			);
 		});
 		this.ws.on('message', (data) => this.onMessage(data.toString()));
 
@@ -109,7 +117,12 @@ export class SocketConnection {
 	}
 
 	/** Sends a command and waits for its result. */
-	request(type: string, params: object = {}, timeout: number, onEvent?: EventHandler): Promise<any> {
+	request(
+		type: string,
+		params: object = {},
+		timeout: number,
+		onEvent?: EventHandler,
+	): Promise<any> {
 		return new Promise((resolve, reject) => {
 			const id = this.send(type, params);
 			const timer = setTimeout(() => {
@@ -152,7 +165,9 @@ export class SocketConnection {
 			this.failure ??= error;
 		} else if (error instanceof CommandError) {
 			const code = error.code ? ` (code ${error.code})` : '';
-			this.failure ??= new ConnectionError(`Home Assistant refused a command: ${error.message}${code}`);
+			this.failure ??= new ConnectionError(
+				`Home Assistant refused a command: ${error.message}${code}`,
+			);
 		} else {
 			this.failure ??= new ConnectionError(error?.message ?? String(error));
 		}

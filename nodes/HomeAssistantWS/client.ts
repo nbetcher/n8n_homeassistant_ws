@@ -17,7 +17,11 @@ export interface ClientContext {
 }
 
 /** Throws a ConfigurationError when the host or protocol cannot be used. */
-export function createClient(credentials: Credentials, logger: Logger, mode: ClientMode): HomeAssistant {
+export function createClient(
+	credentials: Credentials,
+	logger: Logger,
+	mode: ClientMode,
+): HomeAssistant {
 	return new HomeAssistant(
 		{
 			protocol: credentials.protocol,

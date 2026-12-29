@@ -1,7 +1,12 @@
-import { IDataObject, IExecuteFunctions, INodeExecutionData, INodeProperties, NodeOperationError } from "n8n-workflow";
-import { HomeAssistant } from "../HomeAssistant";
-import { forEachItem, mapResults } from "../utils";
-
+import {
+	IDataObject,
+	IExecuteFunctions,
+	INodeExecutionData,
+	INodeProperties,
+	NodeOperationError,
+} from 'n8n-workflow';
+import { HomeAssistant } from '../HomeAssistant';
+import { forEachItem, mapResults } from '../utils';
 
 export const logbookOperations: INodeProperties[] = [
 	{
@@ -18,14 +23,12 @@ export const logbookOperations: INodeProperties[] = [
 		default: 'read',
 		displayOptions: {
 			show: {
-				resource: [
-					'logbook'
-				],
+				resource: ['logbook'],
 			},
 		},
 		noDataExpression: true,
 	},
-]
+];
 
 export const logbookFields: INodeProperties[] = [
 	// start time
@@ -33,13 +36,12 @@ export const logbookFields: INodeProperties[] = [
 		displayName: 'Start Time',
 		name: 'startTime',
 		type: 'dateTime',
-		description: 'Start of the period. A time without a zone is read in the time zone of the workflow.',
+		description:
+			'Start of the period. A time without a zone is read in the time zone of the workflow.',
 		default: '',
 		displayOptions: {
 			show: {
-				resource: [
-					'logbook'
-				],
+				resource: ['logbook'],
 			},
 		},
 	},
@@ -52,9 +54,7 @@ export const logbookFields: INodeProperties[] = [
 		default: {},
 		displayOptions: {
 			show: {
-				resource: [
-					'logbook'
-				],
+				resource: ['logbook'],
 			},
 		},
 		options: [
@@ -71,7 +71,8 @@ export const logbookFields: INodeProperties[] = [
 				displayName: 'Device Names or IDs',
 				name: 'deviceIds',
 				type: 'multiOptions',
-				description: 'Choose from the list, or specify IDs using an <a href="https://docs.n8n.io/code/expressions/">expression</a>',
+				description:
+					'Choose from the list, or specify IDs using an <a href="https://docs.n8n.io/code/expressions/">expression</a>',
 				default: [],
 				typeOptions: {
 					loadOptionsMethod: 'load_device_options',
@@ -82,7 +83,8 @@ export const logbookFields: INodeProperties[] = [
 				displayName: 'Entity Names or IDs',
 				name: 'entityIds',
 				type: 'multiOptions',
-				description: 'Choose from the list, or specify IDs using an <a href="https://docs.n8n.io/code/expressions/">expression</a>',
+				description:
+					'Choose from the list, or specify IDs using an <a href="https://docs.n8n.io/code/expressions/">expression</a>',
 				default: [],
 				typeOptions: {
 					loadOptionsMethod: 'load_entity_options',
@@ -97,29 +99,44 @@ export const logbookFields: INodeProperties[] = [
 				default: '',
 			},
 		],
-	}
-]
+	},
+];
 
-
-export async function executeLogbookOperation(t: IExecuteFunctions, assistant: HomeAssistant, items: IDataObject[]): Promise<INodeExecutionData[][]> {
-
-	const operation = t.getNodeParameter("operation", 0) as string // all operations are the same
+export async function executeLogbookOperation(
+	t: IExecuteFunctions,
+	assistant: HomeAssistant,
+	items: IDataObject[],
+): Promise<INodeExecutionData[][]> {
+	const operation = t.getNodeParameter('operation', 0) as string; // all operations are the same
 
 	switch (operation) {
 		case 'read':
-			return mapResults(t, items, await forEachItem(t, items, async (i) => {
-				const timeZone = t.getTimezone();
-				const startTime = withTimeZone(t.getNodeParameter("startTime", i), timeZone);
-				if (!startTime) {
-					throw new NodeOperationError(t.getNode(), 'Start Time is required', { itemIndex: i });
-				}
-				const endTime = withTimeZone(t.getNodeParameter("additionalFields.endTime", i, null), timeZone);
-				const deviceIds = t.getNodeParameter("additionalFields.deviceIds", i, null);
-				const entityIds = t.getNodeParameter("additionalFields.entityIds", i, null);
-				const contextId = t.getNodeParameter("additionalFields.contextId", i, null);
+			return mapResults(
+				t,
+				items,
+				await forEachItem(t, items, async (i) => {
+					const timeZone = t.getTimezone();
+					const startTime = withTimeZone(t.getNodeParameter('startTime', i), timeZone);
+					if (!startTime) {
+						throw new NodeOperationError(t.getNode(), 'Start Time is required', { itemIndex: i });
+					}
+					const endTime = withTimeZone(
+						t.getNodeParameter('additionalFields.endTime', i, null),
+						timeZone,
+					);
+					const deviceIds = t.getNodeParameter('additionalFields.deviceIds', i, null);
+					const entityIds = t.getNodeParameter('additionalFields.entityIds', i, null);
+					const contextId = t.getNodeParameter('additionalFields.contextId', i, null);
 
-				return await assistant.get_logbook({ startTime, endTime, deviceIds, entityIds, contextId }) as IDataObject[];
-			}));
+					return (await assistant.get_logbook({
+						startTime,
+						endTime,
+						deviceIds,
+						entityIds,
+						contextId,
+					})) as IDataObject[];
+				}),
+			);
 		default:
 			throw new NodeOperationError(t.getNode(), `Unknown operation: ${operation}`);
 	}
@@ -141,12 +158,15 @@ export function withTimeZone(value: unknown, timeZone: string): unknown {
 		return value;
 	}
 	const text = value.trim();
-	const parts = /^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2})(?::(\d{2})(?:\.(\d{1,3})\d*)?)?)?$/.exec(text);
+	const parts =
+		/^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2})(?::(\d{2})(?:\.(\d{1,3})\d*)?)?)?$/.exec(text);
 	if (!parts) {
 		// Empty, already has a zone, or a format that is left for Home Assistant to judge.
 		return text;
 	}
-	const [year, month, day, hour, minute, second] = parts.slice(1, 7).map((part) => Number(part ?? 0));
+	const [year, month, day, hour, minute, second] = parts
+		.slice(1, 7)
+		.map((part) => Number(part ?? 0));
 	const milliseconds = Number((parts[7] ?? '0').padEnd(3, '0'));
 	const wallClock = Date.UTC(year, month - 1, day, hour, minute, second, milliseconds);
 	try {
@@ -177,6 +197,13 @@ function zoneOffset(moment: number, timeZone: string): number {
 	for (const { type, value } of format.formatToParts(new Date(moment))) {
 		fields[type] = Number(value);
 	}
-	const local = Date.UTC(fields.year, fields.month - 1, fields.day, fields.hour, fields.minute, fields.second);
+	const local = Date.UTC(
+		fields.year,
+		fields.month - 1,
+		fields.day,
+		fields.hour,
+		fields.minute,
+		fields.second,
+	);
 	return local - Math.floor(moment / 1000) * 1000;
 }

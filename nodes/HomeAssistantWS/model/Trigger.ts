@@ -10,7 +10,9 @@ export interface Trigger {
 
 // Stored in saved workflows as the value of a selected trigger. Changing the format breaks them.
 export function triggerId(trigger: Trigger): string {
-	return [trigger.device_id, trigger.entity_id, trigger.type, trigger.subtype].filter(Boolean).join('/');
+	return [trigger.device_id, trigger.entity_id, trigger.type, trigger.subtype]
+		.filter(Boolean)
+		.join('/');
 }
 
 export function triggerName(trigger: Trigger): string {

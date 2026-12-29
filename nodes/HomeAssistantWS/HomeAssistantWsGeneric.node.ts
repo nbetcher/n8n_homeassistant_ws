@@ -1,5 +1,3 @@
-
-
 import {
 	IDataObject,
 	IExecuteFunctions,
@@ -10,14 +8,16 @@ import {
 import { MAIN } from './connectionTypes';
 import { withClient } from './client';
 import { forEachItem, mapResults } from './utils';
-import { credentialTest }  from './cred';
+import { credentialTest } from './cred';
 
 import { genericNodeProperties, readGenericCommand } from './operations/GenericProperties';
 
 function resultItems(result: unknown): IDataObject[] {
 	const values = Array.isArray(result) ? result : [result];
 	return values.map((value) =>
-		value !== null && typeof value === 'object' && !Array.isArray(value) ? value : { result: value },
+		value !== null && typeof value === 'object' && !Array.isArray(value)
+			? value
+			: { result: value },
 	);
 }
 
@@ -29,7 +29,8 @@ export class HomeAssistantWsGeneric implements INodeType {
 		icon: 'file:homeAssistantWs.svg',
 		group: ['transform'],
 		version: 1,
-		description: 'Node to interact with Home Assistant through the WebSocket API with generic operations',
+		description:
+			'Node to interact with Home Assistant through the WebSocket API with generic operations',
 		defaults: {
 			name: 'Home Assistant Generic WS',
 		},
@@ -40,24 +41,26 @@ export class HomeAssistantWsGeneric implements INodeType {
 			{
 				name: 'homeAssistantWsApi',
 				required: true,
-				testedBy: 'homeAssistantWsApiTest'
+				testedBy: 'homeAssistantWsApiTest',
 			},
 		],
 
-		properties: [
-			...genericNodeProperties(true)
-		]
-	}
+		properties: [...genericNodeProperties(true)],
+	};
 
 	methods = {
-		credentialTest
-	}
+		credentialTest,
+	};
 
 	async execute(this: IExecuteFunctions): Promise<INodeExecutionData[][]> {
 		const items = this.getInputData();
 		return withClient(this, async (assistant) => {
 			const results = await forEachItem(this, items, async (i) => {
-				const { type, params } = readGenericCommand(this, (name) => this.getNodeParameter(name, i, null), i);
+				const { type, params } = readGenericCommand(
+					this,
+					(name) => this.getNodeParameter(name, i, null),
+					i,
+				);
 				if (this.getNodeParameter('response', i, true)) {
 					return resultItems(await assistant.sendCommand(type, params));
 				}

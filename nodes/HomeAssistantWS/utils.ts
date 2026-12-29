@@ -1,8 +1,19 @@
-import { deepCopy, IDataObject, IExecuteFunctions, INodeExecutionData, NodeApiError, NodeOperationError } from "n8n-workflow";
-import { CommandError } from "./SocketConnection";
+import {
+	deepCopy,
+	IDataObject,
+	IExecuteFunctions,
+	INodeExecutionData,
+	NodeApiError,
+	NodeOperationError,
+} from 'n8n-workflow';
+import { CommandError } from './SocketConnection';
 
 /** Both action nodes have one output. Keep each result linked to its source input. */
-export function mapResults(t: IExecuteFunctions, items: unknown[], results: IDataObject[][]): INodeExecutionData[][] {
+export function mapResults(
+	t: IExecuteFunctions,
+	items: unknown[],
+	results: IDataObject[][],
+): INodeExecutionData[][] {
 	const output = items.flatMap((_, i) =>
 		// Not returnJsonArray: it mistakes a result that has a "json" key for an item.
 		t.helpers.constructExecutionMetaData(

@@ -1,4 +1,4 @@
-import { Device } from "./Device";
+import { Device } from './Device';
 
 /** An entry of the entity registry, as Home Assistant sends it, plus the fields toEntity adds. */
 export interface Entity {
@@ -40,7 +40,9 @@ export function entityDomain(entityId: unknown): string {
 
 /** "sensor", " sensor " and "sensor." all mean the sensor domain. */
 export function normalizeDomain(entityType: unknown): string {
-	return String(entityType ?? '').trim().replace(/\.+$/, '');
+	return String(entityType ?? '')
+		.trim()
+		.replace(/\.+$/, '');
 }
 
 /** A blank or missing field matches every entity. */
@@ -54,7 +56,9 @@ export function matchesEntityFilter(entity: Entity, filter: EntityFilter): boole
 	const domain = normalizeDomain(filter.entityType);
 	const areaId = filter.areaId?.trim();
 	const deviceId = filter.deviceId?.trim();
-	return (!domain || entity.entity_type === domain) &&
+	return (
+		(!domain || entity.entity_type === domain) &&
 		(!areaId || effectiveAreaId(entity) === areaId) &&
-		(!deviceId || entity.device_id === deviceId);
+		(!deviceId || entity.device_id === deviceId)
+	);
 }

@@ -1,5 +1,3 @@
-
-
 import {
 	IExecuteFunctions,
 	INodeExecutionData,
@@ -9,20 +7,50 @@ import {
 } from 'n8n-workflow';
 import { MAIN } from './connectionTypes';
 import { withClient } from './client';
-import { load_device_options, load_entity_options, search_area_options, search_device_options, search_entity_options, search_entity_type_options, search_service_domain_options, search_service_options } from './loadOptions';
+import {
+	load_device_options,
+	load_entity_options,
+	search_area_options,
+	search_device_options,
+	search_entity_options,
+	search_entity_type_options,
+	search_service_domain_options,
+	search_service_options,
+} from './loadOptions';
 import { areaFields, areaOperations, executeAreaOperation } from './operations/AreaOperations';
-import { categoryFields, categoryOperations, executeCategoryOperations } from './operations/CategoryOperations';
-import { deviceFields, deviceOperations, executeDeviceOperation } from './operations/DeviceOperations';
-import { entityFields, entityOperations, executeEntityOperation } from './operations/EntityOperations';
+import {
+	categoryFields,
+	categoryOperations,
+	executeCategoryOperations,
+} from './operations/CategoryOperations';
+import {
+	deviceFields,
+	deviceOperations,
+	executeDeviceOperation,
+} from './operations/DeviceOperations';
+import {
+	entityFields,
+	entityOperations,
+	executeEntityOperation,
+} from './operations/EntityOperations';
 import { executeStateOperation, stateFields, stateOperations } from './operations/StateOperations';
-import { executeServiceActionOperation, serviceActionFields, serviceActionOperations } from './operations/ServiceAction';
-import { executeLogbookOperation, logbookFields, logbookOperations } from './operations/LogbookOperations';
+import {
+	executeServiceActionOperation,
+	serviceActionFields,
+	serviceActionOperations,
+} from './operations/ServiceAction';
+import {
+	executeLogbookOperation,
+	logbookFields,
+	logbookOperations,
+} from './operations/LogbookOperations';
 import { credentialTest } from './cred';
 import { getMappingColumns } from './serviceMapping';
-import { configFields, configOperations, executeConfigOperations } from './operations/ConfigOperation';
-
-
-
+import {
+	configFields,
+	configOperations,
+	executeConfigOperations,
+} from './operations/ConfigOperation';
 
 export class HomeAssistantWs implements INodeType {
 	description: INodeTypeDescription = {
@@ -43,7 +71,7 @@ export class HomeAssistantWs implements INodeType {
 			{
 				name: 'homeAssistantWsApi',
 				required: true,
-				testedBy: 'homeAssistantWsApiTest'
+				testedBy: 'homeAssistantWsApiTest',
 			},
 		],
 		properties: [
@@ -114,10 +142,8 @@ export class HomeAssistantWs implements INodeType {
 
 			...logbookOperations,
 			...logbookFields,
-
 		],
-
-	}
+	};
 
 	methods = {
 		loadOptions: {
@@ -135,12 +161,10 @@ export class HomeAssistantWs implements INodeType {
 		credentialTest,
 		resourceMapping: {
 			getMappingColumns,
-		}
-	}
-
+		},
+	};
 
 	async execute(this: IExecuteFunctions): Promise<INodeExecutionData[][]> {
-
 		const items = this.getInputData();
 
 		return withClient(this, async (assistant) => {

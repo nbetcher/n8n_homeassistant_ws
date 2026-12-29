@@ -1,8 +1,14 @@
-import { INodeType, INodeTypeDescription, ITriggerFunctions, ITriggerResponse, NodeOperationError } from "n8n-workflow";
+import {
+	INodeType,
+	INodeTypeDescription,
+	ITriggerFunctions,
+	ITriggerResponse,
+	NodeOperationError,
+} from 'n8n-workflow';
 import { MAIN } from './connectionTypes';
-import { load_device_options, load_entity_options, load_trigger_options } from "./loadOptions";
-import { startTrigger } from "./startTrigger";
-import { credentialTest }  from './cred';
+import { load_device_options, load_entity_options, load_trigger_options } from './loadOptions';
+import { startTrigger } from './startTrigger';
+import { credentialTest } from './cred';
 
 export class HomeAssistantWsTrigger implements INodeType {
 	description: INodeTypeDescription = {
@@ -30,7 +36,7 @@ export class HomeAssistantWsTrigger implements INodeType {
 					},
 					{
 						name: 'Trigger Fired',
-						value: 'trigger'
+						value: 'trigger',
 					},
 				],
 				default: 'state',
@@ -43,12 +49,13 @@ export class HomeAssistantWsTrigger implements INodeType {
 				name: 'entityId',
 				type: 'options',
 				hint: 'Leave empty to start the workflow on every state change of every entity',
-				description: 'Choose from the list, or specify an ID using an <a href="https://docs.n8n.io/code/expressions/">expression</a>',
+				description:
+					'Choose from the list, or specify an ID using an <a href="https://docs.n8n.io/code/expressions/">expression</a>',
 				default: '',
 				displayOptions: {
 					show: {
 						resource: ['state'],
-					}
+					},
 				},
 
 				typeOptions: {
@@ -56,17 +63,17 @@ export class HomeAssistantWsTrigger implements INodeType {
 				},
 			},
 
-
 			{
 				displayName: 'Device Name or ID',
 				name: 'deviceId',
 				type: 'options',
-				description: 'Choose from the list, or specify an ID using an <a href="https://docs.n8n.io/code/expressions/">expression</a>',
+				description:
+					'Choose from the list, or specify an ID using an <a href="https://docs.n8n.io/code/expressions/">expression</a>',
 				default: '',
 				displayOptions: {
 					show: {
 						resource: ['trigger'],
-					}
+					},
 				},
 
 				typeOptions: {
@@ -77,12 +84,13 @@ export class HomeAssistantWsTrigger implements INodeType {
 				displayName: 'Trigger Names or IDs',
 				name: 'triggerId',
 				type: 'multiOptions',
-				description: 'Choose from the list, or specify IDs using an <a href="https://docs.n8n.io/code/expressions/">expression</a>',
+				description:
+					'Choose from the list, or specify IDs using an <a href="https://docs.n8n.io/code/expressions/">expression</a>',
 				default: [],
 				displayOptions: {
 					show: {
 						resource: ['trigger'],
-					}
+					},
 				},
 
 				typeOptions: {
@@ -95,12 +103,10 @@ export class HomeAssistantWsTrigger implements INodeType {
 			{
 				name: 'homeAssistantWsApi',
 				required: true,
-				testedBy: 'homeAssistantWsApiTest'
+				testedBy: 'homeAssistantWsApiTest',
 			},
 		],
-
-
-	}
+	};
 
 	methods = {
 		loadOptions: {
@@ -108,9 +114,8 @@ export class HomeAssistantWsTrigger implements INodeType {
 			load_device_options,
 			load_trigger_options,
 		},
-		credentialTest
-	}
-
+		credentialTest,
+	};
 
 	async trigger(this: ITriggerFunctions): Promise<ITriggerResponse> {
 		return await startTrigger(this, async (assistant, onEvent) => {

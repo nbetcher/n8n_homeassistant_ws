@@ -1,4 +1,4 @@
-import { Entity } from "./Entity";
+import { Entity } from './Entity';
 
 /** The state of an entity, as Home Assistant sends it. */
 export interface State {

@@ -1,5 +1,10 @@
-import { ILoadOptionsFunctions, INodePropertyOptions, ResourceMapperField, ResourceMapperFields } from "n8n-workflow";
-import { withClient } from "./client";
+import {
+	ILoadOptionsFunctions,
+	INodePropertyOptions,
+	ResourceMapperField,
+	ResourceMapperFields,
+} from 'n8n-workflow';
+import { withClient } from './client';
 
 /**
  * The ways to say what a service acts on. Home Assistant accepts them next to the fields of the
@@ -15,14 +20,13 @@ const TARGET_NAMES: Record<string, string> = {
 	label_id: 'Target Label',
 };
 
-
 export async function getMappingColumns(
 	this: ILoadOptionsFunctions,
 ): Promise<ResourceMapperFields> {
-
-	const serviceDomainId = this.getNodeParameter('serviceDomainId', null, { extractValue: true }) as string;
+	const serviceDomainId = this.getNodeParameter('serviceDomainId', null, {
+		extractValue: true,
+	}) as string;
 	const serviceId = this.getNodeParameter('serviceId', null, { extractValue: true }) as string;
-
 
 	const fields: ResourceMapperField[] = [];
 
@@ -30,8 +34,7 @@ export async function getMappingColumns(
 		return Promise.resolve({
 			fields: [],
 			emptyFieldsNotice: 'No service domain or service id provided',
-		}
-		);
+		});
 	} else {
 		return withClient(this, async (assistant) => {
 			const service = await assistant.get_service_action(serviceDomainId, serviceId);
@@ -40,7 +43,7 @@ export async function getMappingColumns(
 				return Promise.resolve({
 					fields: [],
 					emptyFieldsNotice: 'Service not found',
-				})
+				});
 			} else {
 				if (service.target !== undefined && service.target !== null) {
 					for (const id of TARGET_FIELDS) {
@@ -91,7 +94,9 @@ function selectOptions(options: unknown): INodePropertyOptions[] {
  * also the type for fields that take a list or an object, such as the object, duration and entity
  * selectors: an expression can then supply either. 'object' would refuse lists and entity IDs.
  */
-export function fieldType(selector: Record<string, any> = {}): Pick<ResourceMapperField, 'type' | 'options'> {
+export function fieldType(
+	selector: Record<string, any> = {},
+): Pick<ResourceMapperField, 'type' | 'options'> {
 	const kind = Object.keys(selector)[0];
 	const config = selector[kind] ?? {};
 

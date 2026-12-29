@@ -1,17 +1,15 @@
 import { EventEmitter } from 'events';
-import { Logger } from "n8n-workflow";
+import { Logger } from 'n8n-workflow';
 
+import { Area } from './model/Area';
+import { Config } from './model/Config';
+import { Device } from './model/Device';
+import { Entity, entityDomain, toEntity } from './model/Entity';
+import { State } from './model/State';
+import { Trigger, triggerId } from './model/Trigger';
+import { AccessError, ConfigurationError, SocketConnection } from './SocketConnection';
 
-import { Area } from "./model/Area";
-import { Config } from "./model/Config";
-import { Device } from "./model/Device";
-import { Entity, entityDomain, toEntity } from "./model/Entity";
-import { State } from "./model/State";
-import { Trigger, triggerId } from "./model/Trigger";
-import { AccessError, ConfigurationError, SocketConnection } from "./SocketConnection";
-
-
-import { ServiceAction } from "./model/ServiceAction";
+import { ServiceAction } from './model/ServiceAction';
 
 /** An answer that is not a list, such as null, counts as an empty one. */
 function asList<T>(data: unknown): T[] {
@@ -60,7 +58,10 @@ function toMilliseconds(seconds: unknown, defaultSeconds: number): number {
 /** Builds the address to connect to, and refuses settings that can never work. */
 export function websocketUrl(protocol: unknown, host: unknown): string {
 	// Credentials saved before the protocol could be chosen always used ws.
-	const scheme = String(protocol ?? '').trim().toLowerCase() || 'ws';
+	const scheme =
+		String(protocol ?? '')
+			.trim()
+			.toLowerCase() || 'ws';
 	if (scheme !== 'ws' && scheme !== 'wss') {
 		throw new ConfigurationError(`Protocol must be ws or wss, not "${scheme}".`);
 	}
@@ -96,7 +97,6 @@ export function websocketUrl(protocol: unknown, host: unknown): string {
  * is refused: a rejected API key, HTTP 401 or 403, or a redirect. That ends the attempts to reconnect.
  */
 export class HomeAssistant extends EventEmitter {
-
 	private connection: SocketConnection;
 	private readonly url: string;
 	private readonly requestTimeout: number;
@@ -112,7 +112,10 @@ export class HomeAssistant extends EventEmitter {
 	) {
 		super();
 		this.url = websocketUrl(settings.protocol, settings.host);
-		this.requestTimeout = toMilliseconds(settings.requestTimeoutSeconds, DEFAULT_REQUEST_TIMEOUT_SECONDS);
+		this.requestTimeout = toMilliseconds(
+			settings.requestTimeoutSeconds,
+			DEFAULT_REQUEST_TIMEOUT_SECONDS,
+		);
 		this.connection = this.connect();
 	}
 
@@ -142,8 +145,11 @@ export class HomeAssistant extends EventEmitter {
 
 	private connect(): SocketConnection {
 		const connection = new SocketConnection(this.url, String(this.settings.apiKey), this.logger);
-		connection.ready.then(() => this.onConnected(), () => {});
-		void connection.closed.then(reason => this.onClosed(reason));
+		connection.ready.then(
+			() => this.onConnected(),
+			() => {},
+		);
+		void connection.closed.then((reason) => this.onClosed(reason));
 		return connection;
 	}
 
@@ -167,7 +173,10 @@ export class HomeAssistant extends EventEmitter {
 			this.emit('rejected', reason);
 			return;
 		}
-		const delay = toMilliseconds(this.settings.reconnectDelaySeconds, DEFAULT_RECONNECT_DELAY_SECONDS);
+		const delay = toMilliseconds(
+			this.settings.reconnectDelaySeconds,
+			DEFAULT_RECONNECT_DELAY_SECONDS,
+		);
 		// An outage of a day is thousands of attempts. Warn about each problem once, not on every attempt.
 		if (reason.message !== this.reportedProblem) {
 			this.reportedProblem = reason.message;
@@ -180,147 +189,171 @@ export class HomeAssistant extends EventEmitter {
 		}, delay);
 	}
 
-	get_logbook({ startTime, endTime, deviceIds, entityIds, contextId }: LogbookQuery): Promise<unknown[]> {
-
+	get_logbook({
+		startTime,
+		endTime,
+		deviceIds,
+		entityIds,
+		contextId,
+	}: LogbookQuery): Promise<unknown[]> {
 		const params: any = {
-			start_time: startTime
-		}
+			start_time: startTime,
+		};
 
 		if (endTime) {
-			params.end_time = endTime
+			params.end_time = endTime;
 		}
 
 		if (deviceIds) {
-			params.device_ids = deviceIds
+			params.device_ids = deviceIds;
 		}
 
 		if (entityIds) {
-			params.entity_ids = entityIds
+			params.entity_ids = entityIds;
 		}
 
 		if (contextId) {
-			params.context_id = contextId
+			params.context_id = contextId;
 		}
 
-		return this.send_with_single_response('logbook/get_events', (data: any) => {
-			return Promise.resolve(asList<unknown>(data))
-		}, params)
+		return this.send_with_single_response(
+			'logbook/get_events',
+			(data: any) => {
+				return Promise.resolve(asList<unknown>(data));
+			},
+			params,
+		);
 	}
 
 	get_service_domains(): Promise<string[]> {
-
-		const promise = this.send_with_single_response("get_services", (data: any) => {
+		const promise = this.send_with_single_response('get_services', (data: any) => {
 			const options: string[] = [];
 			for (let k in data) {
-				options.push(k)
+				options.push(k);
 			}
-			return Promise.resolve(options)
-		})
+			return Promise.resolve(options);
+		});
 
-		return promise
+		return promise;
 	}
 
 	/** All entities of the registry, each with the device it belongs to. */
 	get_entities(): Promise<Entity[]> {
-		return this.get_all_devices().then(devices => {
-
+		return this.get_all_devices().then((devices) => {
 			return this.send_with_single_response('config/entity_registry/list', (data: any) => {
-				const result = asList<Record<string, unknown>>(data)
-					.map(row => toEntity(row, row.device_id ? devices.find(d => d.id === row.device_id) : undefined))
+				const result = asList<Record<string, unknown>>(data).map((row) =>
+					toEntity(row, row.device_id ? devices.find((d) => d.id === row.device_id) : undefined),
+				);
 
-				return Promise.resolve(result)
-			})
-		})
+				return Promise.resolve(result);
+			});
+		});
 	}
 
 	get_states(resolve: boolean = false): Promise<State[]> {
-
-
 		return this.send_with_single_response('get_states', (data: any) => {
-
-			let resolving: Promise<Entity[]>
+			let resolving: Promise<Entity[]>;
 			if (resolve) {
-				resolving = this.get_entities()
+				resolving = this.get_entities();
 			} else {
-				resolving = Promise.resolve([])
+				resolving = Promise.resolve([]);
 			}
 
-			return resolving.then(entities => {
-				const resolvedData = asList<State>(data)
-					.map(state => {
-						const entity = resolve && state.entity_id
-							? entities.find(e => e.entity_id === state.entity_id)
-							: undefined
-						return entity ? { ...state, entity } : state
-					})
-				return Promise.resolve(resolvedData)
-			})
-
-
-		})
-
+			return resolving.then((entities) => {
+				const resolvedData = asList<State>(data).map((state) => {
+					const entity =
+						resolve && state.entity_id
+							? entities.find((e) => e.entity_id === state.entity_id)
+							: undefined;
+					return entity ? { ...state, entity } : state;
+				});
+				return Promise.resolve(resolvedData);
+			});
+		});
 	}
 
 	/** The domains that entities exist for, such as light or sensor. Not every loaded component has entities. */
 	async get_entity_domains(): Promise<string[]> {
-		const states = await this.get_states()
-		const entities = await this.get_entities()
-		const domains = [...states, ...entities].map(item => entityDomain(item.entity_id)).filter(Boolean)
-		return [...new Set(domains)].sort()
+		const states = await this.get_states();
+		const entities = await this.get_entities();
+		const domains = [...states, ...entities]
+			.map((item) => entityDomain(item.entity_id))
+			.filter(Boolean);
+		return [...new Set(domains)].sort();
 	}
 
 	get_system_config(): Promise<Config> {
 		return this.send_with_single_response('get_config', (data: any) => {
-			return Promise.resolve(data as Config)
-		})
+			return Promise.resolve(data as Config);
+		});
 	}
 
 	get_all_devices(): Promise<Device[]> {
 		return this.send_with_single_response('config/device_registry/list', (data: any) => {
-			return Promise.resolve(asList<Device>(data))
-		})
+			return Promise.resolve(asList<Device>(data));
+		});
 	}
 
 	get_categories(scope: string): Promise<any[]> {
-		return this.send_with_single_response('config/category_registry/list', (data: any) => {
-			return Promise.resolve(asList<any>(data))
-		}, { scope: scope })
+		return this.send_with_single_response(
+			'config/category_registry/list',
+			(data: any) => {
+				return Promise.resolve(asList<any>(data));
+			},
+			{ scope: scope },
+		);
 	}
 
 	get_areas(): Promise<Area[]> {
 		return this.send_with_single_response('config/area_registry/list', (data: any) => {
-			return Promise.resolve(asList<Area>(data))
-		})
+			return Promise.resolve(asList<Area>(data));
+		});
 	}
 
 	get_triggers_for_device(deviceId: string): Promise<Trigger[]> {
-		return this.send_with_single_response('device_automation/trigger/list', (data: any) => {
-			return Promise.resolve(asList<Trigger>(data))
-		}, { device_id: deviceId })
+		return this.send_with_single_response(
+			'device_automation/trigger/list',
+			(data: any) => {
+				return Promise.resolve(asList<Trigger>(data));
+			},
+			{ device_id: deviceId },
+		);
 	}
 
-	private subscribe_trigger_mapped(triggers: Trigger[], onEvent: (event: any) => void): Promise<void> {
-		return this.subscribe_generic('subscribe_trigger', { trigger: triggers }, onEvent)
+	private subscribe_trigger_mapped(
+		triggers: Trigger[],
+		onEvent: (event: any) => void,
+	): Promise<void> {
+		return this.subscribe_generic('subscribe_trigger', { trigger: triggers }, onEvent);
 	}
 
 	/** Subscribes to all the given device triggers, or throws a ConfigurationError and subscribes to none. */
-	async subscribe_trigger(device_id: string, trigger: string | string[], onEvent: (event: any) => void): Promise<void> {
+	async subscribe_trigger(
+		device_id: string,
+		trigger: string | string[],
+		onEvent: (event: any) => void,
+	): Promise<void> {
 		// An expression can supply a single ID as text, and text.includes() would match parts of it.
 		const wanted = (Array.isArray(trigger) ? trigger : [trigger])
-			.map(id => String(id ?? ''))
-			.filter(id => id.trim());
+			.map((id) => String(id ?? ''))
+			.filter((id) => id.trim());
 		if (wanted.length === 0) {
 			throw new ConfigurationError('No device trigger is selected');
 		}
 
 		const triggers = await this.get_triggers_for_device(device_id);
 		const listed = new Set(triggers.map(triggerId));
-		const missing = wanted.filter(id => !listed.has(id));
+		const missing = wanted.filter((id) => !listed.has(id));
 		if (missing.length > 0) {
-			throw new ConfigurationError(`Device trigger not found on device "${device_id}": ${missing.join(', ')}`);
+			throw new ConfigurationError(
+				`Device trigger not found on device "${device_id}": ${missing.join(', ')}`,
+			);
 		}
 
-		return this.subscribe_trigger_mapped(triggers.filter(t => wanted.includes(triggerId(t))), onEvent);
+		return this.subscribe_trigger_mapped(
+			triggers.filter((t) => wanted.includes(triggerId(t))),
+			onEvent,
+		);
 	}
 
 	async subscribe_generic(type: string, params: any, onEvent: (event: any) => void): Promise<void> {
@@ -330,60 +363,60 @@ export class HomeAssistant extends EventEmitter {
 	}
 
 	subscribe_events(type: string, onEvent: (event: any) => void): Promise<void> {
-		return this.subscribe_generic("subscribe_events", { event_type: type }, onEvent)
+		return this.subscribe_generic('subscribe_events', { event_type: type }, onEvent);
 	}
 
 	call_service({ domain, service, serviceData, returnResponse }: ServiceCall): Promise<unknown> {
 		const params: any = {
 			domain: domain,
 			service: service,
-			service_data: serviceData
-		}
+			service_data: serviceData,
+		};
 
 		if (returnResponse !== undefined) {
-			params.return_response = returnResponse
+			params.return_response = returnResponse;
 		}
 
-		return this.sendCommand('call_service', params)
+		return this.sendCommand('call_service', params);
 	}
 
 	get_service_action(domain: string, service: string): Promise<ServiceAction | undefined> {
-		return this.get_service_actions(domain).then(calls => {
-			const call = calls.find(c => c.id == service);
+		return this.get_service_actions(domain).then((calls) => {
+			const call = calls.find((c) => c.id == service);
 			return Promise.resolve(call);
 		});
 	}
 
 	get_service_actions(domain?: string): Promise<ServiceAction[]> {
-		const services = this.send_with_single_response("get_services", (services: any) => {
+		const services = this.send_with_single_response('get_services', (services: any) => {
 			const options: any[] = [];
 			for (let k in services) {
 				if (!domain || domain.trim() === '' || k == domain) {
-
 					for (let s in services[k]) {
-						const serviceDef = services[k][s]
-						serviceDef['id'] = s
-						serviceDef['domain'] = k
-						options.push(serviceDef)
+						const serviceDef = services[k][s];
+						serviceDef['id'] = s;
+						serviceDef['domain'] = k;
+						options.push(serviceDef);
 					}
 				}
 			}
 
-			return Promise.resolve(options)
-		})
+			return Promise.resolve(options);
+		});
 
-
-
-		return services
+		return services;
 	}
-
 
 	/** Sends any command and returns its result as Home Assistant sent it. */
 	sendCommand(type: string, params?: object): Promise<unknown> {
-		return this.send_with_single_response(type, (data: unknown) => Promise.resolve(data), params)
+		return this.send_with_single_response(type, (data: unknown) => Promise.resolve(data), params);
 	}
 
-	private async send_with_single_response<T>(type: string, mapping: (data: any) => Promise<T>, params?: any): Promise<T> {
+	private async send_with_single_response<T>(
+		type: string,
+		mapping: (data: any) => Promise<T>,
+		params?: any,
+	): Promise<T> {
 		const connection = this.connection;
 		await connection.ready;
 		return await mapping(await connection.request(type, params, this.requestTimeout));
@@ -394,5 +427,4 @@ export class HomeAssistant extends EventEmitter {
 		await connection.ready;
 		connection.send(type, params);
 	}
-
 }
