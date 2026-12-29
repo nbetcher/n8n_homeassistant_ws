@@ -2,7 +2,7 @@ import { ILoadOptionsFunctions, INodeListSearchResult, INodePropertyOptions } fr
 import { withClient } from './client';
 import { triggerId, triggerName } from './model/Trigger';
 
-async function map_options_to_search(
+async function mapOptionsToSearch(
 	this: ILoadOptionsFunctions,
 	fn: (this: ILoadOptionsFunctions) => Promise<INodePropertyOptions[]>,
 	filter?: string,
@@ -44,7 +44,7 @@ export async function searchEntityTypeOptions(
 	this: ILoadOptionsFunctions,
 	filter?: string,
 ): Promise<INodeListSearchResult> {
-	return await map_options_to_search.call(this, loadEntityTypeOptions, filter);
+	return await mapOptionsToSearch.call(this, loadEntityTypeOptions, filter);
 }
 
 export async function loadServiceOptions(
@@ -74,7 +74,7 @@ export async function searchServiceOptions(
 	this: ILoadOptionsFunctions,
 	filter?: string,
 ): Promise<INodeListSearchResult> {
-	return await map_options_to_search.call(this, loadServiceOptions, filter);
+	return await mapOptionsToSearch.call(this, loadServiceOptions, filter);
 }
 
 export async function loadServiceDomainOptions(
@@ -91,7 +91,7 @@ export async function searchServiceDomainOptions(
 	this: ILoadOptionsFunctions,
 	filter?: string,
 ): Promise<INodeListSearchResult> {
-	return await map_options_to_search.call(this, loadServiceDomainOptions, filter);
+	return await mapOptionsToSearch.call(this, loadServiceDomainOptions, filter);
 }
 
 /**
@@ -143,7 +143,7 @@ export async function searchEntityOptions(
 	this: ILoadOptionsFunctions,
 	filter?: string,
 ): Promise<INodeListSearchResult> {
-	return await map_options_to_search.call(this, loadEntityOptions, filter);
+	return await mapOptionsToSearch.call(this, loadEntityOptions, filter);
 }
 
 export async function loadDeviceOptions(
@@ -167,7 +167,7 @@ export async function searchDeviceOptions(
 	this: ILoadOptionsFunctions,
 	filter?: string,
 ): Promise<INodeListSearchResult> {
-	return await map_options_to_search.call(this, loadDeviceOptions, filter);
+	return await mapOptionsToSearch.call(this, loadDeviceOptions, filter);
 }
 
 export async function loadTriggerOptions(
@@ -214,5 +214,5 @@ export async function searchAreaOptions(
 	this: ILoadOptionsFunctions,
 	filter?: string,
 ): Promise<INodeListSearchResult> {
-	return await map_options_to_search.call(this, loadAreaOptions, filter);
+	return await mapOptionsToSearch.call(this, loadAreaOptions, filter);
 }

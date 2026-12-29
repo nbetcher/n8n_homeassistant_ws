@@ -1,6 +1,7 @@
 // Runs the built nodes inside n8n's own execution contexts against a fake Home Assistant:
 // npm run build && npm test
 const assert = require('node:assert');
+const { setTimeout: sleep } = require('node:timers/promises');
 const { describe, it } = require('node:test');
 
 const {
@@ -646,9 +647,68 @@ describe('in n8n: review of the first batch', { concurrency: true }, () => {
 	});
 });
 
-describe('in n8n: a certificate that cannot be verified', { concurrency: true }, () => {
+// Needs the openssl command to make a certificate. Without it these tests are skipped.
+const certificate = selfSignedCertificate();
+const withCertificate = certificate
+	? {}
+	: { skip: 'the openssl command is needed to make a test certificate' };
+
+describe('in n8n: a certificate that cannot be verified', withCertificate, () => {
 	const listAreas = { resource: 'area', operation: 'list' };
-	const behindHttps = { tls: selfSignedCertificate() };
+	const behindHttps = { tls: certificate };
+
+	inN8n(
+		'is refused when the setting holds the text "true" and not a switched-on toggle',
+		async (ha) => {
+			const credentials = async () => ({
+				...(await ha.credentials()),
+				allowUnauthorizedCerts: 'true',
+			});
+			await assert.rejects(executeNode(HomeAssistantWs, listAreas, { ha, credentials }));
+			assert.strictEqual(ha.connections, 0);
+		},
+		behindHttps,
+	);
+
+	inN8n(
+		'is accepted when Node.js itself is told not to verify certificates',
+		async (ha) => {
+			const before = process.env.NODE_TLS_REJECT_UNAUTHORIZED;
+			process.env.NODE_TLS_REJECT_UNAUTHORIZED = '0';
+			try {
+				await executeNode(HomeAssistantWs, listAreas, { ha });
+			} finally {
+				if (before === undefined) {
+					delete process.env.NODE_TLS_REJECT_UNAUTHORIZED;
+				} else {
+					process.env.NODE_TLS_REJECT_UNAUTHORIZED = before;
+				}
+			}
+			assert.strictEqual(ha.counts['config/area_registry/list'], 1);
+		},
+		behindHttps,
+	);
+
+	inN8n(
+		'stops a trigger from being activated, and it does not keep trying',
+		async (ha) => {
+			await assertDoesNotStart(
+				startTriggerNode(
+					HomeAssistantWsTrigger,
+					{ resource: 'state', entityId: 'sensor.reader' },
+					{ ha },
+				),
+				(error) => {
+					assert.match(`${error.message} ${error.description}`, /certificate.*Ignore SSL Issues/s);
+					return true;
+				},
+			);
+			const attempts = ha.attempts;
+			await sleep(2500);
+			assert.strictEqual(ha.attempts, attempts);
+		},
+		behindHttps,
+	);
 
 	inN8n(
 		'is refused, and the error says which setting accepts it',

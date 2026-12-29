@@ -1,7 +1,7 @@
 import { ITriggerFunctions, ITriggerResponse, NodeOperationError } from 'n8n-workflow';
 
 import { openSession } from './client';
-import { ConnectionError } from './errors';
+import { CertificateError, ConnectionError } from './errors';
 import { EventHandler, HomeAssistant } from './HomeAssistant';
 import { resultItems } from './utils';
 
@@ -37,7 +37,13 @@ export async function startTrigger(
 		);
 	} catch (error) {
 		// Someone testing the trigger in the editor wants to see what is wrong, not wait for a retry.
-		if (context.getMode() === 'manual' || !(error instanceof ConnectionError)) {
+		// A certificate that is refused when the trigger starts will be refused again until a setting
+		// changes, and n8n reads the credential again when it retries the activation.
+		const cannotWait =
+			context.getMode() === 'manual' ||
+			!(error instanceof ConnectionError) ||
+			error instanceof CertificateError;
+		if (cannotWait) {
 			session.close();
 			throw new NodeOperationError(context.getNode(), error);
 		}

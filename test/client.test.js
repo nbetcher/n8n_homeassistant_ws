@@ -211,6 +211,75 @@ describe('one connection', () => {
 	});
 });
 
+describe('what a failed socket is reported as', () => {
+	const { socketFailure } = require(NODES + 'SocketConnection');
+	const failure = (code, message) => socketFailure(Object.assign(new Error(message), { code }));
+
+	it('a certificate nobody vouches for names the setting that accepts it', () => {
+		const error = failure('DEPTH_ZERO_SELF_SIGNED_CERT', 'self-signed certificate');
+		assert.ok(error instanceof errors.CertificateError);
+		assert.ok(error instanceof ConnectionError);
+		assert.strictEqual(
+			error.message,
+			'The certificate of Home Assistant was not accepted: self-signed certificate. To connect anyway, turn on Ignore SSL Issues in the credential',
+		);
+	});
+
+	it('a certificate for another host says to check the host, not to stop verifying', () => {
+		const error = failure(
+			'ERR_TLS_CERT_ALTNAME_INVALID',
+			"Hostname/IP does not match certificate's altnames: IP: 10.0.0.2 is not in the cert's list",
+		);
+		assert.ok(error instanceof errors.CertificateError);
+		assert.match(error.message, /Check the Host in the credential/);
+		assert.doesNotMatch(error.message, /Ignore SSL Issues/);
+	});
+
+	it('anything else is a failed connection', () => {
+		const error = failure('ECONNREFUSED', 'connect ECONNREFUSED 127.0.0.1:1');
+		assert.ok(error instanceof ConnectionError);
+		assert.ok(!(error instanceof errors.CertificateError));
+		assert.strictEqual(
+			error.message,
+			'The connection to Home Assistant failed: connect ECONNREFUSED 127.0.0.1:1',
+		);
+	});
+});
+
+describe('a session', () => {
+	it('hands its timing to its connections', async () => {
+		const ha = await FakeHomeAssistant.start();
+		ha.ignore.add('auth');
+		const session = new Session(
+			{ host: `127.0.0.1:${ha.port}`, apiKey: 'token', restore: false },
+			logger,
+			{ ...QUICK, readyMs: 150 },
+		);
+		try {
+			const started = Date.now();
+			await assert.rejects(session.connected(), /did not become ready/);
+			assert.ok(Date.now() - started < 1500);
+		} finally {
+			session.close();
+			await ha.down();
+		}
+	});
+
+	it('that restores connections stops when access is refused, also without a subscription', async () => {
+		const ha = await FakeHomeAssistant.start();
+		ha.rejectToken = true;
+		const session = sessionWith(ha);
+		try {
+			await assert.rejects(session.connected(), (error) => error instanceof AccessError);
+			await sleep(2500);
+			assert.strictEqual(ha.connections, 1);
+		} finally {
+			session.close();
+			await ha.down();
+		}
+	});
+});
+
 describe('a session that keeps a subscription', () => {
 	it('subscribes on the first connection and again on every later one', async () => {
 		const ha = await FakeHomeAssistant.start();
@@ -244,7 +313,7 @@ describe('a session that keeps a subscription', () => {
 				),
 				(error) => error instanceof CommandError,
 			);
-			await sleep(1300);
+			await sleep(2500);
 			assert.deepStrictEqual(failures, []);
 			assert.strictEqual(ha.connections, 1, 'it gave up and did not connect again');
 		} finally {
@@ -266,7 +335,7 @@ describe('a session that keeps a subscription', () => {
 			ha.dropClients();
 			await eventually(() => failures.length === 1, 'the failure to be reported');
 			assert.ok(failures[0] instanceof CommandError);
-			await sleep(1300);
+			await sleep(2500);
 			assert.strictEqual(failures.length, 1);
 			assert.strictEqual(ha.connections, 2, 'it gave up and did not connect again');
 		} finally {
@@ -288,7 +357,7 @@ describe('a session that keeps a subscription', () => {
 			ha.dropClients();
 			await eventually(() => failures.length === 1, 'the failure to be reported');
 			assert.ok(failures[0] instanceof AccessError);
-			await sleep(1300);
+			await sleep(2500);
 			assert.strictEqual(failures.length, 1);
 		} finally {
 			session.close();
@@ -356,7 +425,7 @@ describe('a session that keeps a subscription', () => {
 			await session.connected();
 			assert.deepStrictEqual(await session.assistant.getAreas(), []);
 			ha.dropClients();
-			await sleep(1300);
+			await sleep(2500);
 			assert.strictEqual(ha.connections, 1);
 			await assert.rejects(
 				session.assistant.getAreas(),

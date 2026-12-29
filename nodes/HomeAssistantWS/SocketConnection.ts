@@ -1,7 +1,7 @@
 import { Logger } from 'n8n-workflow';
 import { WebSocket } from 'ws';
 
-import { AccessError, CommandError, ConnectionError } from './errors';
+import { AccessError, CertificateError, CommandError, ConnectionError } from './errors';
 import { DEFAULT_TIMING, Timing } from './timing';
 
 /** The codes Node.js gives a TLS connection it refuses because of the certificate of the server. */
@@ -15,6 +15,22 @@ const CERTIFICATE_PROBLEMS = new Set([
 	'UNABLE_TO_GET_ISSUER_CERT_LOCALLY',
 	'UNABLE_TO_VERIFY_LEAF_SIGNATURE',
 ]);
+
+/** What a socket that failed to connect, or broke, is reported as. */
+export function socketFailure(error: Error & { code?: string }): ConnectionError {
+	if (error.code === 'ERR_TLS_CERT_ALTNAME_INVALID') {
+		// Not verifying would hide that this may be another server.
+		return new CertificateError(
+			`The certificate of Home Assistant is for another host: ${error.message}. Check the Host in the credential`,
+		);
+	}
+	if (CERTIFICATE_PROBLEMS.has(error.code ?? '')) {
+		return new CertificateError(
+			`The certificate of Home Assistant was not accepted: ${error.message}. To connect anyway, turn on Ignore SSL Issues in the credential`,
+		);
+	}
+	return new ConnectionError(`The connection to Home Assistant failed: ${error.message}`);
+}
 
 /** Receives what a subscription sends: mostly an object, sometimes a list or a plain value. */
 type EventHandler = (event: unknown) => void;
@@ -80,7 +96,8 @@ export class SocketConnection {
 		this.ws = new WebSocket(url, {
 			followRedirects: false,
 			handshakeTimeout: this.timing.handshakeMs,
-			rejectUnauthorized: options.allowUnauthorizedCerts !== true,
+			// Left out otherwise, so that what Node.js is told about certificates still applies.
+			...(options.allowUnauthorizedCerts === true ? { rejectUnauthorized: false } : {}),
 		});
 
 		this.closed = new Promise((resolve) => {
@@ -115,12 +132,8 @@ export class SocketConnection {
 		});
 
 		// 'close' always follows 'error'.
-		this.ws.on('error', (error: Error & { code?: string }) => {
-			this.failure ??= new ConnectionError(
-				CERTIFICATE_PROBLEMS.has(error.code ?? '')
-					? `The certificate of Home Assistant was not accepted: ${error.message}. To connect anyway, turn on Ignore SSL Issues in the credential.`
-					: `The connection to Home Assistant failed: ${error.message}`,
-			);
+		this.ws.on('error', (error: Error) => {
+			this.failure ??= socketFailure(error);
 		});
 		this.ws.on('message', (data) => this.onMessage(data.toString()));
 

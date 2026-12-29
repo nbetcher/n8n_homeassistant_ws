@@ -164,25 +164,37 @@ class FakeHomeAssistant {
 	});
 }
 
-/** A key and a certificate that no certificate authority has signed, for 127.0.0.1. Made once per process. */
+/**
+ * A key and a certificate that no certificate authority has signed, for 127.0.0.1. Made once per
+ * process, with the openssl command. Undefined where that command is missing.
+ */
 let selfSigned;
 function selfSignedCertificate() {
-	if (!selfSigned) {
+	if (selfSigned === undefined) {
 		const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'fake-ha-tls-'));
 		const key = path.join(folder, 'key.pem');
 		const cert = path.join(folder, 'cert.pem');
-		execFileSync(
-			'openssl',
-			[
-				...['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '2'],
-				...['-keyout', key, '-out', cert],
-				...['-subj', '/CN=127.0.0.1', '-addext', 'subjectAltName=IP:127.0.0.1'],
-			],
-			{ stdio: 'ignore' },
-		);
-		selfSigned = { key: fs.readFileSync(key), cert: fs.readFileSync(cert) };
+		try {
+			execFileSync(
+				'openssl',
+				[
+					...['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '2'],
+					...['-keyout', key, '-out', cert],
+					...['-subj', '/CN=127.0.0.1', '-addext', 'subjectAltName=IP:127.0.0.1'],
+				],
+				{ stdio: 'ignore' },
+			);
+			selfSigned = { key: fs.readFileSync(key), cert: fs.readFileSync(cert) };
+		} catch (error) {
+			if (error.code !== 'ENOENT') {
+				throw error;
+			}
+			selfSigned = null;
+		} finally {
+			fs.rmSync(folder, { recursive: true, force: true });
+		}
 	}
-	return selfSigned;
+	return selfSigned ?? undefined;
 }
 
 module.exports = { BUTTON_JSON, FakeHomeAssistant, eventually, logger, selfSignedCertificate };
