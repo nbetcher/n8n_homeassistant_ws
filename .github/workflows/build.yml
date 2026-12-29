@@ -13,3 +13,15 @@ jobs:
       - run: npm run lint
       # Builds first, through the pretest script.
       - run: npm test
+  n8n-smoke:
+    runs-on: ubuntu-latest
+    needs: build-and-check
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: npm ci
+      - run: npm run build
+      - run: npm pack
+      - run: sh test/n8n-smoke.sh
