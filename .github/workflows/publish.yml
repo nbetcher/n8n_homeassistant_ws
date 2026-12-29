@@ -53,7 +53,8 @@ jobs:
             exit 1
           fi
 
-      - run: sh test/n8n-smoke.sh
+      # The packed package in the current n8n image, against a fake Home Assistant.
+      - run: node test-support/smoke/run.js --docker
 
   publish:
     needs: verify

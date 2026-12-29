@@ -1,0 +1,200 @@
+[
+	{
+		"id": "smoke-actions",
+		"name": "Smoke: actions",
+		"active": false,
+		"nodes": [
+			{
+				"id": "1",
+				"name": "Start",
+				"type": "n8n-nodes-base.manualTrigger",
+				"typeVersion": 1,
+				"position": [0, 0],
+				"parameters": {}
+			},
+			{
+				"id": "2",
+				"name": "Turn on",
+				"type": "n8n-nodes-ha-websockets.homeAssistantWs",
+				"typeVersion": 1,
+				"position": [200, 0],
+				"parameters": {
+					"resource": "serviceAction",
+					"operation": "execute",
+					"serviceDomainId": {
+						"__rl": true,
+						"mode": "name",
+						"value": "light"
+					},
+					"serviceId": {
+						"__rl": true,
+						"mode": "name",
+						"value": "turn_on"
+					},
+					"serviceAttributeFields": {
+						"mappingMode": "defineBelow",
+						"value": {
+							"entity_id": "light.desk",
+							"rgb_color": "[255, 0, 0]",
+							"hs_color": "[300, 70]",
+							"brightness": 128
+						},
+						"matchingColumns": [],
+						"schema": [
+							{
+								"id": "entity_id",
+								"displayName": "entity_id",
+								"type": "string",
+								"required": false,
+								"display": true,
+								"defaultMatch": true,
+								"canBeUsedToMatch": true
+							},
+							{
+								"id": "rgb_color",
+								"displayName": "rgb_color",
+								"type": "array",
+								"required": false,
+								"display": true,
+								"defaultMatch": true,
+								"canBeUsedToMatch": true
+							},
+							{
+								"id": "hs_color",
+								"displayName": "hs_color",
+								"type": "string",
+								"required": false,
+								"display": true,
+								"defaultMatch": true,
+								"canBeUsedToMatch": true
+							},
+							{
+								"id": "brightness",
+								"displayName": "brightness",
+								"type": "number",
+								"required": false,
+								"display": true,
+								"defaultMatch": true,
+								"canBeUsedToMatch": true
+							}
+						],
+						"attemptToConvertTypes": false,
+						"convertFieldsToString": false
+					},
+					"additionalFields": {}
+				},
+				"credentials": {
+					"homeAssistantWsApi": {
+						"id": "smoke-credential",
+						"name": "Fake house"
+					}
+				}
+			},
+			{
+				"id": "3",
+				"name": "Areas",
+				"type": "n8n-nodes-ha-websockets.homeAssistantWs",
+				"typeVersion": 1,
+				"position": [400, 0],
+				"parameters": {
+					"resource": "area",
+					"operation": "list"
+				},
+				"credentials": {
+					"homeAssistantWsApi": {
+						"id": "smoke-credential",
+						"name": "Fake house"
+					}
+				}
+			},
+			{
+				"id": "4",
+				"name": "States",
+				"type": "n8n-nodes-ha-websockets.homeAssistantWs",
+				"typeVersion": 1,
+				"position": [600, 0],
+				"parameters": {
+					"resource": "state",
+					"operation": "list",
+					"additionalFields": {
+						"entityType": {
+							"__rl": true,
+							"mode": "name",
+							"value": "sensor"
+						},
+						"resolveEntities": true
+					}
+				},
+				"credentials": {
+					"homeAssistantWsApi": {
+						"id": "smoke-credential",
+						"name": "Fake house"
+					}
+				}
+			},
+			{
+				"id": "5",
+				"name": "Generic",
+				"type": "n8n-nodes-ha-websockets.homeAssistantWsGeneric",
+				"typeVersion": 1,
+				"position": [800, 0],
+				"parameters": {
+					"type": "get_config"
+				},
+				"credentials": {
+					"homeAssistantWsApi": {
+						"id": "smoke-credential",
+						"name": "Fake house"
+					}
+				}
+			}
+		],
+		"connections": {
+			"Start": {
+				"main": [
+					[
+						{
+							"node": "Turn on",
+							"type": "main",
+							"index": 0
+						}
+					]
+				]
+			},
+			"Turn on": {
+				"main": [
+					[
+						{
+							"node": "Areas",
+							"type": "main",
+							"index": 0
+						}
+					]
+				]
+			},
+			"Areas": {
+				"main": [
+					[
+						{
+							"node": "States",
+							"type": "main",
+							"index": 0
+						}
+					]
+				]
+			},
+			"States": {
+				"main": [
+					[
+						{
+							"node": "Generic",
+							"type": "main",
+							"index": 0
+						}
+					]
+				]
+			}
+		},
+		"settings": {}
+	}
+]

@@ -145,7 +145,26 @@ Active workflows use changed settings after they are activated again, or after n
 
 ## Compatibility
 
-Tested with Node 24 and the n8n-workflow version in `package-lock.json`, and loaded in the current n8n release on every push. Older Node and n8n versions are expected to work but are not tested.
+Tested with Node 24 and the n8n-workflow version in `package-lock.json`. On every push, the packed package also runs in the current n8n release against a fake Home Assistant: an action workflow, the three kinds of trigger, the editor's lists and the credential test. Older Node and n8n versions are expected to work but are not tested.
+
+## Development
+
+```
+npm ci
+npm test                # builds, then runs the tests
+npm run format:check    # Prettier
+npm run lint
+```
+
+To run the package in a real n8n, pack it and point the smoke script at an n8n. It uses ports 5678 and 18123.
+
+```
+npm run build && npm pack
+node test-support/smoke/run.js --docker             # n8n from its Docker image
+node test-support/smoke/run.js --n8n path/to/n8n    # an n8n installed from npm
+```
+
+`node test-support/fakeHomeAssistantServer.js` starts the same fake Home Assistant alone, on port 8123, for trying the nodes by hand. Any API key is accepted.
 
 ## Resources
 

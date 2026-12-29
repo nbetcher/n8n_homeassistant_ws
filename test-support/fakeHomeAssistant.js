@@ -52,6 +52,8 @@ class FakeHomeAssistant {
 	refusal = { code: 'no', message: 'Refused' };
 	/** Answers a command from its parameters. Returning undefined leaves it to the fixed results. */
 	answer = () => undefined;
+	/** Called with every command received, the login included. */
+	onCommand = () => {};
 	/** Milliseconds to wait before answering. */
 	latency = 0;
 	port = 0;
@@ -101,6 +103,7 @@ class FakeHomeAssistant {
 				this.latency ? setTimeout(send, this.latency, message) : send(message);
 			this.received[type] = params;
 			this.lastCommand = { type, id, params };
+			this.onCommand({ type, ...params });
 			this.counts[type] = (this.counts[type] ?? 0) + 1;
 			if (client.silent || this.ignore.has(type)) return;
 			if (this.drop.has(type)) return client.terminate();

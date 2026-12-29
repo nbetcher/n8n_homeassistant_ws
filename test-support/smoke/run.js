@@ -1,0 +1,425 @@
+// Runs the packed package in a real n8n against the fake house, the way a user would use it:
+// workflows and a credential are imported, an action workflow is executed, three trigger workflows
+// are activated, and the editor's own endpoints are asked for lists and fields.
+//
+//   npm run build && npm pack
+//   node test-support/smoke/run.js --docker [image]      n8n from its Docker image (what CI does)
+//   node test-support/smoke/run.js --n8n <n8n binary>    an n8n installed from npm
+//
+// Both ways use port 5678 for n8n and 18123 for the fake house.
+const assert = require('node:assert');
+const { execFile, execFileSync, spawn } = require('node:child_process');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { setTimeout: sleep } = require('node:timers/promises');
+const { promisify } = require('node:util');
+
+const { BUTTON, TEMPERATURE, startFakeHouse } = require('../fakeHouse');
+
+const ROOT = path.join(__dirname, '..', '..');
+const PACKAGE = 'n8n-nodes-ha-websockets';
+const N8N = 'http://127.0.0.1:5678';
+const HOUSE_PORT = 18123;
+const CREDENTIAL = { homeAssistantWsApi: { id: 'smoke-credential', name: 'Fake house' } };
+const TRIGGER_WORKFLOWS = ['smoke-state-trigger', 'smoke-device-trigger', 'smoke-generic-trigger'];
+const ENVIRONMENT = {
+	N8N_DIAGNOSTICS_ENABLED: 'false',
+	N8N_VERSION_NOTIFICATIONS_ENABLED: 'false',
+	// This package is not a verified one.
+	N8N_UNVERIFIED_PACKAGES_ENABLED: 'true',
+};
+
+function tarball() {
+	const found = fs
+		.readdirSync(ROOT)
+		.filter((file) => /^n8n-nodes-ha-websockets-.*\.tgz$/.test(file));
+	assert.strictEqual(
+		found.length,
+		1,
+		`Expected one tarball from "npm pack", found ${found.length}`,
+	);
+	return path.join(ROOT, found[0]);
+}
+
+/**
+ * Runs a command and returns what it printed. Not execFileSync: the fake house lives in this
+ * process, and could not answer n8n while this process waits for a command to end.
+ */
+async function run(command, args, options = {}) {
+	const { stdout } = await promisify(execFile)(command, args, {
+		encoding: 'utf8',
+		maxBuffer: 64 * 1024 * 1024,
+		...options,
+	});
+	return stdout;
+}
+
+/** Runs a command whose failure does not matter, such as removing what may not exist. */
+function attempt(command, args) {
+	try {
+		execFileSync(command, args, { stdio: 'ignore' });
+	} catch {
+		// Nothing to clean up.
+	}
+}
+
+/** An n8n installed from npm, with a user folder of its own. */
+class LocalN8n {
+	constructor(binary) {
+		this.binary = path.resolve(binary);
+		this.home = fs.mkdtempSync(path.join(os.tmpdir(), 'n8n-smoke-'));
+		this.files = __dirname;
+		this.env = { ...process.env, ...ENVIRONMENT, N8N_USER_FOLDER: this.home };
+		this.log = path.join(this.home, 'n8n.log');
+	}
+
+	async install() {
+		const nodes = path.join(this.home, '.n8n', 'nodes');
+		fs.mkdirSync(nodes, { recursive: true });
+		await run('npm', ['install', '--omit=peer', tarball()], { cwd: nodes });
+	}
+
+	cli(...args) {
+		return run(this.binary, args, { env: this.env });
+	}
+
+	start() {
+		const log = fs.openSync(this.log, 'w');
+		this.server = spawn(this.binary, ['start'], {
+			env: { ...this.env, N8N_LISTEN_ADDRESS: '127.0.0.1' },
+			stdio: ['ignore', log, log],
+		});
+	}
+
+	logs() {
+		return fs.existsSync(this.log) ? fs.readFileSync(this.log, 'utf8') : '';
+	}
+
+	stop() {
+		this.server?.kill();
+		fs.rmSync(this.home, { recursive: true, force: true });
+	}
+}
+
+/** n8n from its Docker image: one container, in which the commands and then the server run. */
+class DockerN8n {
+	constructor(image) {
+		this.image = image;
+		this.files = '/smoke';
+		this.container = 'n8n-smoke';
+		this.stop();
+	}
+
+	async install() {
+		const environment = Object.entries({ ...ENVIRONMENT, N8N_LISTEN_ADDRESS: '0.0.0.0' }).flatMap(
+			([name, value]) => ['-e', `${name}=${value}`],
+		);
+		await run('docker', [
+			...['run', '-d', '--name', this.container],
+			// The host network lets n8n reach the fake house, and this script reach n8n.
+			...['--network', 'host'],
+			...environment,
+			...['-v', `${__dirname}:${this.files}:ro`],
+			...['-v', `${tarball()}:/tmp/package.tgz:ro`],
+			// Keeps the container alive without starting n8n yet.
+			...['--entrypoint', 'tail', this.image, '-f', '/dev/null'],
+		]);
+		await this.shell(
+			'mkdir -p ~/.n8n/nodes && cd ~/.n8n/nodes && npm install --omit=peer /tmp/package.tgz',
+		);
+	}
+
+	shell(script, ...mode) {
+		return run('docker', ['exec', ...mode, this.container, 'sh', '-c', script]);
+	}
+
+	cli(...args) {
+		return run('docker', ['exec', this.container, 'n8n', ...args]);
+	}
+
+	start() {
+		return this.shell('exec n8n start >/tmp/n8n.log 2>&1', '-d');
+	}
+
+	logs() {
+		try {
+			return execFileSync('docker', ['exec', this.container, 'cat', '/tmp/n8n.log'], {
+				encoding: 'utf8',
+				stdio: ['ignore', 'pipe', 'pipe'],
+			});
+		} catch (error) {
+			return String(error.stderr ?? error);
+		}
+	}
+
+	stop() {
+		attempt('docker', ['rm', '-f', this.container]);
+	}
+}
+
+async function eventually(check, what, timeout) {
+	const end = Date.now() + timeout;
+	for (;;) {
+		const result = await check().catch(() => undefined);
+		if (result) return result;
+		assert.ok(Date.now() < end, `Timed out waiting for ${what}`);
+		await sleep(1000);
+	}
+}
+
+/** The editor's API, as the owner of the instance. */
+class Editor {
+	async signIn() {
+		const response = await fetch(`${N8N}/rest/owner/setup`, {
+			method: 'POST',
+			headers: { 'Content-Type': 'application/json' },
+			body: JSON.stringify({
+				email: 'ci@example.com',
+				firstName: 'CI',
+				lastName: 'Smoke',
+				password: 'Smoke-test-1',
+			}),
+		});
+		assert.ok(response.ok, `Setting up the owner failed: HTTP ${response.status}`);
+		this.cookie = response.headers
+			.getSetCookie()
+			.map((cookie) => cookie.split(';')[0])
+			.join('; ');
+	}
+
+	async request(route, body) {
+		const response = await fetch(`${N8N}${route}`, {
+			method: body ? 'POST' : 'GET',
+			headers: { 'Content-Type': 'application/json', Cookie: this.cookie, 'browser-id': 'smoke' },
+			body: body && JSON.stringify(body),
+		});
+		const text = await response.text();
+		assert.ok(response.ok, `${route} failed: HTTP ${response.status} ${text.slice(0, 500)}`);
+		return JSON.parse(text);
+	}
+
+	/** Asks one of a node's editor methods, as the editor does when a field is opened. */
+	async ask(endpoint, node, parameter, methodName, currentNodeParameters) {
+		const { data } = await this.request(`/rest/dynamic-node-parameters/${endpoint}`, {
+			path: `parameters.${parameter}`,
+			nodeTypeAndVersion: { name: `${PACKAGE}.${node}`, version: 1 },
+			methodName,
+			currentNodeParameters,
+			credentials: CREDENTIAL,
+		});
+		return data;
+	}
+}
+
+/** What the "execute" command prints: n8n's own lines, then the execution as JSON. */
+function executionIn(output) {
+	const start = output.search(/^\{/m);
+	assert.ok(start >= 0, `No execution in the output:\n${output.slice(0, 2000)}`);
+	return JSON.parse(output.slice(start));
+}
+
+async function main() {
+	const [mode, value] = process.argv.slice(2);
+	assert.ok(
+		['--docker', '--n8n'].includes(mode),
+		'Usage: run.js --docker [image] | --n8n <binary>',
+	);
+	const n8n =
+		mode === '--docker'
+			? new DockerN8n(value ?? 'docker.n8n.io/n8nio/n8n:latest')
+			: new LocalN8n(value);
+
+	const received = [];
+	const house = await startFakeHouse({
+		port: HOUSE_PORT,
+		onCommand: (command) => received.push(command),
+	});
+	const last = (type) => received.findLast((command) => command.type === type);
+	const firing = setInterval(() => house.fireSamples(), 500);
+	const done = [];
+	const step = (text) => {
+		done.push(text);
+		console.log(`ok - ${text}`);
+	};
+
+	try {
+		await n8n.install();
+		await n8n.cli('import:credentials', `--input=${n8n.files}/credentials.json`);
+		await n8n.cli('import:workflow', `--input=${n8n.files}/actions.json`);
+		await n8n.cli('import:workflow', `--input=${n8n.files}/triggers.json`);
+		step('n8n imported the credential and the workflows');
+
+		const execution = executionIn(await n8n.cli('execute', '--id=smoke-actions', '--rawOutput'));
+		const { runData, error } = execution.data.resultData;
+		assert.ok(!error, `The action workflow failed: ${JSON.stringify(error)}`);
+		const items = (node) => runData[node][0].data.main[0].map((item) => item.json);
+		assert.deepStrictEqual(last('call_service').service_data, {
+			entity_id: 'light.desk',
+			rgb_color: [255, 0, 0],
+			hs_color: [300, 70],
+			brightness: 128,
+		});
+		assert.deepStrictEqual(
+			items('Areas').map((area) => area.area_id),
+			['kitchen', 'living_room'],
+		);
+		assert.ok(items('States').every((state) => state.entity_id.startsWith('sensor.')));
+		assert.ok(items('States').some((state) => state.entity?.device?.id === 'remote'));
+		assert.strictEqual(items('Generic')[0].state, 'RUNNING');
+		step('the action workflow ran, and the fake house got lists as lists');
+
+		for (const id of TRIGGER_WORKFLOWS) {
+			try {
+				await n8n.cli('publish:workflow', `--id=${id}`);
+			} catch {
+				// n8n before workflows had published versions.
+				await n8n.cli('update:workflow', `--id=${id}`, '--active=true');
+			}
+		}
+		await n8n.start();
+		await eventually(
+			async () => (await fetch(`${N8N}/healthz/readiness`)).ok,
+			'n8n to become ready',
+			180000,
+		);
+		const editor = new Editor();
+		await editor.signIn();
+
+		const types = await (
+			await fetch(`${N8N}/types/nodes.json`, { headers: { Cookie: editor.cookie } })
+		).json();
+		for (const node of [
+			'homeAssistantWs',
+			'homeAssistantWsTrigger',
+			'homeAssistantWsGeneric',
+			'homeAssistantWsGenericTrigger',
+		]) {
+			assert.ok(
+				types.some((type) => type.name === `${PACKAGE}.${node}`),
+				`n8n did not load ${node}`,
+			);
+		}
+		step('n8n loaded all four nodes');
+
+		await eventually(
+			async () => {
+				const { data } = await editor.request('/rest/executions?limit=100');
+				const executions = data.results ?? data;
+				return TRIGGER_WORKFLOWS.every((id) =>
+					executions.some(
+						(one) => one.workflowId === id && one.status === 'success' && one.mode === 'trigger',
+					),
+				);
+			},
+			'an execution of every trigger workflow',
+			60000,
+		);
+		assert.deepStrictEqual(last('subscribe_trigger').trigger, [
+			BUTTON,
+			{ ...TEMPERATURE, above: 25 },
+		]);
+		step(
+			'all three triggers were activated and started executions, the sensor trigger with its threshold',
+		);
+
+		const entities = await editor.ask(
+			'options',
+			'homeAssistantWsTrigger',
+			'entityId',
+			'load_entity_options',
+			{
+				resource: 'state',
+			},
+		);
+		assert.deepStrictEqual(
+			entities.map((option) => option.value),
+			['light.desk', 'sensor.reader', 'sensor.template_only'],
+		);
+		const triggers = await editor.ask(
+			'options',
+			'homeAssistantWsTrigger',
+			'triggerId',
+			'load_trigger_options',
+			{
+				resource: 'trigger',
+				deviceId: 'remote',
+			},
+		);
+		assert.strictEqual(triggers.length, 2);
+		const settings = await editor.ask(
+			'resource-mapper-fields',
+			'homeAssistantWsTrigger',
+			'triggerSettings',
+			'getTriggerSettingColumns',
+			{
+				resource: 'trigger',
+				deviceId: 'remote',
+				triggerId: triggers.map((option) => option.value),
+			},
+		);
+		assert.deepStrictEqual(
+			settings.fields.map((field) => `${field.id}: ${field.type}`),
+			['above: number', 'below: number', 'for: object'],
+		);
+		const byList = (value) => ({ __rl: true, mode: 'list', value });
+		const serviceFields = await editor.ask(
+			'resource-mapper-fields',
+			'homeAssistantWs',
+			'serviceAttributeFields',
+			'getMappingColumns',
+			{
+				resource: 'serviceAction',
+				operation: 'execute',
+				serviceDomainId: byList('light'),
+				serviceId: byList('turn_on'),
+			},
+		);
+		const typeOf = (id) => serviceFields.fields.find((field) => field.id === id)?.type;
+		assert.deepStrictEqual(['entity_id', 'brightness', 'rgb_color', 'hs_color'].map(typeOf), [
+			'string',
+			'number',
+			'array',
+			'string',
+		]);
+		const services = await editor.ask(
+			'resource-locator-results',
+			'homeAssistantWs',
+			'serviceId',
+			'search_service_options',
+			{ resource: 'serviceAction', operation: 'execute', serviceDomainId: byList('light') },
+		);
+		assert.deepStrictEqual(
+			services.results.map((result) => result.value),
+			['turn_on'],
+		);
+		step('the editor got its lists and fields');
+
+		const credentials = JSON.parse(
+			fs.readFileSync(path.join(__dirname, 'credentials.json'), 'utf8'),
+		);
+		const test = await editor.request('/rest/credentials/test', { credentials: credentials[0] });
+		assert.strictEqual(test.data.status, 'OK', JSON.stringify(test.data));
+		step('the credential test passed');
+	} catch (error) {
+		console.error(n8n.logs().split('\n').slice(-60).join('\n'));
+		// A failed command carries everything it printed, which for "execute" is a whole workflow.
+		for (const stream of ['stdout', 'stderr']) {
+			if (typeof error[stream] === 'string') error[stream] = error[stream].slice(-3000);
+		}
+		throw error;
+	} finally {
+		clearInterval(firing);
+		n8n.stop();
+		await house.down().catch(() => {});
+	}
+	console.log(`The package works in a real n8n: ${done.length} checks passed`);
+}
+
+main().then(
+	() => process.exit(0),
+	(error) => {
+		console.error(error);
+		process.exit(1);
+	},
+);

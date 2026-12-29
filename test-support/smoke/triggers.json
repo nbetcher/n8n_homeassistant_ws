@@ -1,0 +1,163 @@
+[
+	{
+		"id": "smoke-state-trigger",
+		"name": "Smoke: state trigger",
+		"active": false,
+		"nodes": [
+			{
+				"id": "1",
+				"name": "Trigger",
+				"type": "n8n-nodes-ha-websockets.homeAssistantWsTrigger",
+				"typeVersion": 1,
+				"position": [0, 0],
+				"parameters": {
+					"resource": "state",
+					"entityId": "sensor.reader"
+				},
+				"credentials": {
+					"homeAssistantWsApi": {
+						"id": "smoke-credential",
+						"name": "Fake house"
+					}
+				}
+			},
+			{
+				"id": "2",
+				"name": "Done",
+				"type": "n8n-nodes-base.noOp",
+				"typeVersion": 1,
+				"position": [200, 0],
+				"parameters": {}
+			}
+		],
+		"connections": {
+			"Trigger": {
+				"main": [
+					[
+						{
+							"node": "Done",
+							"type": "main",
+							"index": 0
+						}
+					]
+				]
+			}
+		},
+		"settings": {}
+	},
+	{
+		"id": "smoke-device-trigger",
+		"name": "Smoke: device trigger",
+		"active": false,
+		"nodes": [
+			{
+				"id": "1",
+				"name": "Trigger",
+				"type": "n8n-nodes-ha-websockets.homeAssistantWsTrigger",
+				"typeVersion": 1,
+				"position": [0, 0],
+				"parameters": {
+					"resource": "trigger",
+					"deviceId": "remote",
+					"triggerId": ["remote/pressed", "remote/registry-id-of-the-temperature/temperature"],
+					"triggerSettings": {
+						"mappingMode": "defineBelow",
+						"value": {
+							"above": "25"
+						},
+						"matchingColumns": [],
+						"schema": [
+							{
+								"id": "above",
+								"displayName": "above",
+								"type": "number",
+								"required": false,
+								"display": true,
+								"defaultMatch": false,
+								"canBeUsedToMatch": false
+							}
+						],
+						"attemptToConvertTypes": false,
+						"convertFieldsToString": false
+					}
+				},
+				"credentials": {
+					"homeAssistantWsApi": {
+						"id": "smoke-credential",
+						"name": "Fake house"
+					}
+				}
+			},
+			{
+				"id": "2",
+				"name": "Done",
+				"type": "n8n-nodes-base.noOp",
+				"typeVersion": 1,
+				"position": [200, 0],
+				"parameters": {}
+			}
+		],
+		"connections": {
+			"Trigger": {
+				"main": [
+					[
+						{
+							"node": "Done",
+							"type": "main",
+							"index": 0
+						}
+					]
+				]
+			}
+		},
+		"settings": {}
+	},
+	{
+		"id": "smoke-generic-trigger",
+		"name": "Smoke: generic trigger",
+		"active": false,
+		"nodes": [
+			{
+				"id": "1",
+				"name": "Trigger",
+				"type": "n8n-nodes-ha-websockets.homeAssistantWsGenericTrigger",
+				"typeVersion": 1,
+				"position": [0, 0],
+				"parameters": {
+					"type": "subscribe_events",
+					"hasParameters": true,
+					"specifyBody": "json",
+					"jsonBody": "{\"event_type\": \"state_changed\"}"
+				},
+				"credentials": {
+					"homeAssistantWsApi": {
+						"id": "smoke-credential",
+						"name": "Fake house"
+					}
+				}
+			},
+			{
+				"id": "2",
+				"name": "Done",
+				"type": "n8n-nodes-base.noOp",
+				"typeVersion": 1,
+				"position": [200, 0],
+				"parameters": {}
+			}
+		],
+		"connections": {
+			"Trigger": {
+				"main": [
+					[
+						{
+							"node": "Done",
+							"type": "main",
+							"index": 0
+						}
+					]
+				]
+			}
+		},
+		"settings": {}
+	}
+]

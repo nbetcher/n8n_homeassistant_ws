@@ -29,4 +29,5 @@ jobs:
       - run: npm ci
       - run: npm run build
       - run: npm pack
-      - run: sh test/n8n-smoke.sh
+      # The packed package in the current n8n image, against a fake Home Assistant.
+      - run: node test-support/smoke/run.js --docker
