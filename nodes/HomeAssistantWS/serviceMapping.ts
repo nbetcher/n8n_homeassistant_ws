@@ -5,6 +5,7 @@ import {
 	ResourceMapperFields,
 } from 'n8n-workflow';
 import { withClient } from './client';
+import { ServiceField } from './model/ServiceAction';
 
 /**
  * The ways to say what a service acts on. Home Assistant accepts them next to the fields of the
@@ -73,9 +74,9 @@ export async function getMappingColumns(
  * light.turn_on, and a call takes them all side by side. The first field with an ID wins.
  */
 export function serviceFieldDefinitions(
-	definitions: Record<string, any> | null | undefined,
-	found: Record<string, any> = {},
-): Record<string, any> {
+	definitions: Record<string, ServiceField | null> | null | undefined,
+	found: Record<string, ServiceField> = {},
+): Record<string, ServiceField> {
 	for (const [id, field] of Object.entries(definitions ?? {})) {
 		if (field?.fields) {
 			serviceFieldDefinitions(field.fields, found);
@@ -87,11 +88,14 @@ export function serviceFieldDefinitions(
 }
 
 /** Whether Home Assistant takes any structure for this field: a list, an object or a plain value. */
-export function takesAnyStructure(field: Record<string, any> | undefined): boolean {
+export function takesAnyStructure(field: ServiceField | undefined): boolean {
 	return Object.keys(field?.selector ?? {})[0] === 'object';
 }
 
-function addFields(fields: ResourceMapperField[], definitions: Record<string, any> = {}): void {
+function addFields(
+	fields: ResourceMapperField[],
+	definitions: Record<string, ServiceField | null> | null = {},
+): void {
 	for (const [id, field] of Object.entries(serviceFieldDefinitions(definitions))) {
 		if (!fields.some((existing) => existing.id === id)) {
 			fields.push(createMappedField(id, field));
@@ -118,11 +122,15 @@ function selectOptions(options: unknown): INodePropertyOptions[] {
  * selectors: an expression can then supply either. 'object' would refuse lists and entity IDs.
  */
 export function fieldType(
-	selector?: Record<string, any> | null,
+	selector?: Record<string, unknown> | null,
 ): Pick<ResourceMapperField, 'type' | 'options'> {
 	// A service that an integration registers itself can describe a field without a selector.
 	const kind = Object.keys(selector ?? {})[0];
-	const config = selector?.[kind] ?? {};
+	const config = (selector?.[kind] ?? {}) as {
+		options?: unknown;
+		multiple?: unknown;
+		custom_value?: unknown;
+	};
 
 	switch (kind) {
 		case 'number':
@@ -149,12 +157,12 @@ export function fieldType(
 	}
 }
 
-function createMappedField(f: string, fieldDesc: any): ResourceMapperField {
+function createMappedField(f: string, fieldDesc: ServiceField): ResourceMapperField {
 	return {
 		id: f,
-		displayName: fieldDesc.name ?? f,
+		displayName: String(fieldDesc.name ?? f),
 		defaultMatch: true,
-		required: fieldDesc.required ?? false,
+		required: fieldDesc.required === true,
 		display: true,
 		...fieldType(fieldDesc.selector),
 	};

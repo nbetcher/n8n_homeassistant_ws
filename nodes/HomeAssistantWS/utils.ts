@@ -64,16 +64,17 @@ function commandErrorCode(error: unknown): string | undefined {
 	return error instanceof CommandError ? error.code : undefined;
 }
 
-function itemError(t: IExecuteFunctions, error: any, itemIndex: number): Error {
+function itemError(t: IExecuteFunctions, error: unknown, itemIndex: number): Error {
 	if (error instanceof NodeOperationError || error instanceof NodeApiError) {
 		return error;
 	}
 	const code = commandErrorCode(error);
 	const description = code ? `Home Assistant error code: ${code}` : undefined;
-	const nodeError = new NodeOperationError(t.getNode(), error, { itemIndex, description });
+	const message = error instanceof Error ? error.message : undefined;
+	const nodeError = new NodeOperationError(t.getNode(), error as Error, { itemIndex, description });
 	// n8n replaces messages it recognises, such as a refused connection, with a general one.
-	if (!description && error?.message && nodeError.message !== error.message) {
-		nodeError.description = error.message;
+	if (!description && message && nodeError.message !== message) {
+		nodeError.description = message;
 	}
 	return nodeError;
 }

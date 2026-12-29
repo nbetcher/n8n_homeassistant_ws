@@ -155,8 +155,9 @@ export function withTimeZone(value: unknown, timeZone: string): unknown {
 		return value.toISOString();
 	}
 	// A Luxon DateTime, which expressions such as $now produce.
-	if (value !== null && typeof value === 'object' && typeof (value as any).toISO === 'function') {
-		return (value as any).toISO();
+	const toISO = value !== null && typeof value === 'object' && (value as { toISO?: unknown }).toISO;
+	if (typeof toISO === 'function') {
+		return toISO.call(value);
 	}
 	if (typeof value !== 'string') {
 		return value;

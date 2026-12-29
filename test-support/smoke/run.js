@@ -358,7 +358,15 @@ async function main() {
 				`n8n did not load ${node}`,
 			);
 		}
-		step('n8n loaded all four nodes');
+		// The credential shows the icon of the nodes, and n8n can serve the file.
+		const credentialTypes = await (
+			await fetch(`${N8N}/types/credentials.json`, { headers: { Cookie: editor.cookie } })
+		).json();
+		const { iconUrl } = credentialTypes.find((type) => type.name === 'homeAssistantWsApi');
+		assert.match(String(iconUrl), /homeAssistantWs\.svg$/, 'The credential has no icon');
+		const icon = await fetch(`${N8N}/${iconUrl}`, { headers: { Cookie: editor.cookie } });
+		assert.ok(icon.ok, `The icon of the credential is not served: HTTP ${icon.status}`);
+		step('n8n loaded all four nodes, and the credential with its icon');
 
 		await eventually(
 			async () => {

@@ -1,8 +1,10 @@
-import { ICredentialType, INodeProperties } from 'n8n-workflow';
+import { ICredentialType, Icon, INodeProperties } from 'n8n-workflow';
 
 export class HomeAssistantWsApi implements ICredentialType {
 	name = 'homeAssistantWsApi';
 	displayName = 'HomeAssistant WS API';
+	// The icon of the nodes. The build copies it to the same place under dist.
+	icon: Icon = 'file:../nodes/HomeAssistantWS/homeAssistantWs.svg';
 	properties: INodeProperties[] = [
 		{
 			displayName: 'Protocol',

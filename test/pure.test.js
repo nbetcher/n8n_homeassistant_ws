@@ -271,6 +271,18 @@ describe('the package', () => {
 	});
 });
 
+describe('the credential', () => {
+	it('has an icon, and the file is where the built credential points', () => {
+		const fs = require('node:fs');
+		const path = require('node:path');
+		const { HomeAssistantWsApi } = require('../dist/credentials/HomeAssistantWsApi.credentials');
+		const { icon } = new HomeAssistantWsApi();
+		assert.match(String(icon), /^file:.+\.svg$/);
+		const file = path.join(__dirname, '../dist/credentials', icon.slice('file:'.length));
+		assert.ok(fs.existsSync(file), `${file} does not exist`);
+	});
+});
+
 describe('per-item output', () => {
 	const { perItem } = require(NODES + 'utils');
 	const context = {
