@@ -169,6 +169,18 @@ export function withTimeZone(value: unknown, timeZone: string): unknown {
 		.map((part) => Number(part ?? 0));
 	const milliseconds = Number((parts[7] ?? '0').padEnd(3, '0'));
 	const wallClock = Date.UTC(year, month - 1, day, hour, minute, second, milliseconds);
+	// Date.UTC rolls an impossible value over into the next unit: February 30 becomes March 2.
+	const read = new Date(wallClock);
+	const exists =
+		read.getUTCFullYear() === year &&
+		read.getUTCMonth() === month - 1 &&
+		read.getUTCDate() === day &&
+		read.getUTCHours() === hour &&
+		read.getUTCMinutes() === minute &&
+		read.getUTCSeconds() === second;
+	if (!exists) {
+		return text;
+	}
 	try {
 		// The offset depends on the moment, which depends on the offset. Two rounds settle it, except
 		// inside the hour that a change to daylight saving time skips.
@@ -176,7 +188,7 @@ export function withTimeZone(value: unknown, timeZone: string): unknown {
 		moment = wallClock - zoneOffset(moment, timeZone);
 		return new Date(moment).toISOString();
 	} catch {
-		// An unknown time zone name, or a date that does not exist.
+		// An unknown time zone name.
 		return text;
 	}
 }

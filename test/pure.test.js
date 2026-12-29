@@ -1,5 +1,7 @@
 // Pure functions and node descriptions, tested without a server: npm run build && npm test
 const assert = require('node:assert');
+const { execFileSync } = require('node:child_process');
+const path = require('node:path');
 const { describe, it } = require('node:test');
 
 const NODES = '../dist/nodes/HomeAssistantWS/';
@@ -7,6 +9,9 @@ const { websocketUrl } = require(NODES + 'HomeAssistant');
 const { withTimeZone } = require(NODES + 'operations/LogbookOperations');
 const { readGenericCommand } = require(NODES + 'operations/GenericProperties');
 const { fieldType } = require(NODES + 'serviceMapping');
+
+const ROOT = path.join(__dirname, '..');
+const packageJson = require('../package.json');
 
 const context = { getNode: () => ({ name: 'Pure', type: 'test', typeVersion: 1, parameters: {} }) };
 const command = (parameters) => readGenericCommand(context, (name) => parameters[name]);
@@ -21,9 +26,40 @@ describe('pure functions', () => {
 		assert.strictEqual(websocketUrl('WS', 'host:1/api/websocket'), 'ws://host:1/api/websocket');
 		assert.strictEqual(websocketUrl('ws', 'host:1/ha'), 'ws://host:1/ha/api/websocket');
 		assert.throws(() => websocketUrl('ws', 'http://host:1'), /scheme/);
-		assert.throws(() => websocketUrl('ws', 'user:secret@host:1'), /not a valid host/);
 		assert.throws(() => websocketUrl('ws', ''), /Host is required/);
 		assert.throws(() => websocketUrl('ftp', 'host:1'), /ws or wss/);
+	});
+
+	it('refuse a host that carries more than a host, port and path, without repeating it', () => {
+		for (const host of [
+			'user:secret@host:1',
+			'host:1?token=secret',
+			'host:1#secret',
+			'se cret:1',
+		]) {
+			assert.throws(
+				() => websocketUrl('ws', host),
+				(error) => {
+					assert.doesNotMatch(error.message, /secret|se cret/, 'the message repeats the host');
+					assert.match(error.message, /Host/);
+					return true;
+				},
+			);
+		}
+		assert.throws(() => websocketUrl('ws', 'user:secret@host:1'), /user name, password/);
+	});
+
+	it('leave a time that does not exist for Home Assistant to refuse', () => {
+		for (const time of [
+			'2026-02-30T00:00:00',
+			'2026-13-01',
+			'2026-01-01T25:61',
+			'2026-01-01T10:00:61',
+		]) {
+			assert.strictEqual(withTimeZone(time, 'America/Phoenix'), time);
+		}
+		// A leap day exists.
+		assert.strictEqual(withTimeZone('2028-02-29', 'America/Phoenix'), '2028-02-29T07:00:00.000Z');
 	});
 
 	it('read a zoneless time in the time zone of the workflow', () => {
@@ -141,5 +177,43 @@ describe('node descriptions', () => {
 			(property) => property.name === 'serviceAttributeFields',
 		);
 		assert.strictEqual(mapper.typeOptions.resourceMapper.supportAutoMap, false);
+	});
+});
+
+describe('service fields', () => {
+	it('a field without a selector is text', () => {
+		assert.deepStrictEqual(fieldType(null), { type: 'string' });
+		assert.deepStrictEqual(fieldType(undefined), { type: 'string' });
+		assert.deepStrictEqual(fieldType({}), { type: 'string' });
+	});
+});
+
+describe('the package', () => {
+	it('ships what n8n loads and no build cache', () => {
+		const [{ files }] = JSON.parse(
+			execFileSync('npm', ['pack', '--dry-run', '--json', '--ignore-scripts'], {
+				cwd: ROOT,
+				encoding: 'utf8',
+			}),
+		);
+		const paths = files.map((file) => file.path);
+		for (const loaded of [...packageJson.n8n.nodes, ...packageJson.n8n.credentials]) {
+			assert.ok(paths.includes(loaded), `${loaded} is missing`);
+		}
+		assert.ok(
+			paths.includes('dist/nodes/HomeAssistantWS/homeAssistantWs.svg'),
+			'the icon is missing',
+		);
+		assert.deepStrictEqual(
+			paths.filter((file) => /tsbuildinfo|^test|^nodes\/|^credentials\//.test(file)),
+			[],
+		);
+	});
+
+	it('builds with declared tools only', () => {
+		// npx fetches a tool that is not installed, at whatever version is current.
+		for (const [name, script] of Object.entries(packageJson.scripts)) {
+			assert.doesNotMatch(script, /\bnpx\b/, `the ${name} script uses npx`);
+		}
 	});
 });

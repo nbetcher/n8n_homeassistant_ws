@@ -83,14 +83,18 @@ export function websocketUrl(protocol: unknown, host: unknown): string {
 			`Host must not include a scheme such as "${pastedScheme[0]}". Enter the host name and port, and choose the protocol separately.`,
 		);
 	}
+	// None of these messages repeats the host: a password or token typed into it would end up in
+	// execution data and error workflows.
 	let url: URL;
 	try {
 		url = new URL(`${scheme}://${address}/api/websocket`);
 	} catch {
-		throw new ConfigurationError(`"${address}" is not a valid host name and port.`);
+		throw new ConfigurationError('Host is not a valid host name and port.');
 	}
 	if (url.username || url.password || url.search || url.hash) {
-		throw new ConfigurationError(`"${address}" is not a valid host name and port.`);
+		throw new ConfigurationError(
+			'Host must not include a user name, password, query or fragment. Enter the host name and port only.',
+		);
 	}
 	return url.href;
 }

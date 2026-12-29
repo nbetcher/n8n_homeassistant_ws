@@ -95,10 +95,11 @@ function selectOptions(options: unknown): INodePropertyOptions[] {
  * selectors: an expression can then supply either. 'object' would refuse lists and entity IDs.
  */
 export function fieldType(
-	selector: Record<string, any> = {},
+	selector?: Record<string, any> | null,
 ): Pick<ResourceMapperField, 'type' | 'options'> {
-	const kind = Object.keys(selector)[0];
-	const config = selector[kind] ?? {};
+	// A service that an integration registers itself can describe a field without a selector.
+	const kind = Object.keys(selector ?? {})[0];
+	const config = selector?.[kind] ?? {};
 
 	switch (kind) {
 		case 'number':
