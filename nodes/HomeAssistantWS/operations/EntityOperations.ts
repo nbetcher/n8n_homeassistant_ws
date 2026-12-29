@@ -1,6 +1,7 @@
 import { IDataObject, IExecuteFunctions, INodeExecutionData, INodeProperties, NodeOperationError } from "n8n-workflow"
 import { HomeAssistant } from "../HomeAssistant";
-import { forEachItem, mapResults } from "../utils";
+import { matchesEntityFilter } from "../model/Entity";
+import { forEachItem, mapResults, once, ownCopy } from "../utils";
 
 export const entityOperations: INodeProperties[] = [
 	{
@@ -126,14 +127,17 @@ export async function executeEntityOperation(t: IExecuteFunctions, assistant: Ho
 	const operation = t.getNodeParameter("operation", 0) as string
 
 	switch (operation) {
-		case 'list':
+		case 'list': {
+			const load = once(() => assistant.get_entities());
 			return mapResults(t, items, await forEachItem(t, items, async (i) => {
 				const areaId = t.getNodeParameter('additionalFields.areaId', i, '', {extractValue: true,}) as string
 				const entityType = t.getNodeParameter('additionalFields.entityType', i, '', {extractValue: true,}) as string
 				const deviceId = t.getNodeParameter('additionalFields.deviceId', i, '', {extractValue: true,}) as string
 
-				return await assistant.get_entities(entityType, areaId, deviceId) as any[];
+				const matching = (await load()).filter((entity) => matchesEntityFilter(entity, { entityType, areaId, deviceId }));
+				return ownCopy(matching as any[], i);
 			}));
+		}
 		default:
 			throw new NodeOperationError(t.getNode(), `Unknown operation: ${operation}`);
 	}

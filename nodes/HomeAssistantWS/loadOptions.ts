@@ -96,7 +96,7 @@ export async function load_entity_options(
 	this: ILoadOptionsFunctions,
 ): Promise<INodePropertyOptions[]> {
 	return withClient(this, async (assistant) => {
-		const entities = await assistant.get_all_entities()
+		const entities = await assistant.get_entities()
 
 		return entities.map(entity => {
 			const entityName = entity.name || entity.original_name;
@@ -157,7 +157,7 @@ export async function load_trigger_options(
 
 	return withClient(this, async (assistant) => {
 		const triggers = await assistant.get_triggers_for_device(deviceId as string)
-		const entities = triggers.some(trigger => trigger.entity_id) ? await assistant.get_all_entities() : []
+		const entities = triggers.some(trigger => trigger.entity_id) ? await assistant.get_entities() : []
 		return triggers.map(trigger => {
 			// A device with several entities has the same trigger types for each of them. Home Assistant
 			// identifies the entity by its registry ID, or by its entity ID in older versions.

@@ -1,8 +1,7 @@
 import { IDataObject, IExecuteFunctions, INodeExecutionData, INodeProperties, NodeOperationError } from "n8n-workflow";
-import { entityDomain, HomeAssistant, normalizeDomain } from "../HomeAssistant";
-import { effectiveAreaId } from "../model/Entity";
-import { State } from "../model/State";
-import { forEachItem, mapResults, ownCopy } from "../utils";
+import { HomeAssistant } from "../HomeAssistant";
+import { effectiveAreaId, entityDomain, normalizeDomain } from "../model/Entity";
+import { forEachItem, mapResults, once, ownCopy } from "../utils";
 
 
 
@@ -147,15 +146,14 @@ async function getStates(t: IExecuteFunctions, assistant: HomeAssistant, items: 
 	});
 	const resolve = filters.some((filter) => !(filter instanceof Error) && Boolean(filter.resolveEntities || filter.areaId));
 
-	let states: Promise<State[]> | undefined;
+	const load = once(() => assistant.get_states(resolve));
 	const results = await forEachItem(t, items, async (i) => {
 		const filter = filters[i];
 		if (filter instanceof Error) {
 			throw filter;
 		}
 		const { entityType, areaId, entityId, resolveEntities } = filter;
-		states ??= assistant.get_states(resolve);
-		const matching = (await states)
+		const matching = (await load())
 			.filter((state) =>
 				(!areaId || effectiveAreaId(state.entity) === areaId) &&
 				(!entityType || entityDomain(state.entity_id) === entityType) &&

@@ -5,23 +5,13 @@ import { Logger } from "n8n-workflow";
 import { Area } from "./model/Area";
 import { Config } from "./model/Config";
 import { Device } from "./model/Device";
-import { effectiveAreaId, Entity, toEntity } from "./model/Entity";
+import { Entity, entityDomain, toEntity } from "./model/Entity";
 import { State } from "./model/State";
 import { Trigger, triggerId } from "./model/Trigger";
 import { AccessError, ConfigurationError, SocketConnection } from "./SocketConnection";
 
 
 import { ServiceAction } from "./model/ServiceAction";
-
-/** The part of an entity ID before the dot. */
-export function entityDomain(entityId: unknown): string {
-	return String(entityId ?? '').split('.')[0];
-}
-
-/** "sensor", " sensor " and "sensor." all mean the sensor domain. */
-export function normalizeDomain(entityType: unknown): string {
-	return String(entityType ?? '').trim().replace(/\.+$/, '');
-}
 
 /** An answer that is not a list, such as null, counts as an empty one. */
 function asList<T>(data: unknown): T[] {
@@ -220,29 +210,13 @@ export class HomeAssistant extends EventEmitter {
 		return promise
 	}
 
-	get_all_entities(): Promise<Entity[]> {
-
-
-		return this.get_entities()
-	}
-
-	get_entities(entityType?: string, areaId?: string, deviceId?: string): Promise<Entity[]> {
-		const domain = normalizeDomain(entityType);
-		const area = areaId?.trim();
-		const device = deviceId?.trim();
-
+	/** All entities of the registry, each with the device it belongs to. */
+	get_entities(): Promise<Entity[]> {
 		return this.get_all_devices().then(devices => {
 
 			return this.send_with_single_response('config/entity_registry/list', (data: any) => {
 				const result = asList<Record<string, unknown>>(data)
 					.map(row => toEntity(row, row.device_id ? devices.find(d => d.id === row.device_id) : undefined))
-					.filter(item => {
-						const inArea = !area || effectiveAreaId(item) === area;
-						const inType = !domain || item.entity_type === domain;
-						const inDevice = !device || item.device_id === device;
-
-						return inArea && inType && inDevice;
-					})
 
 				return Promise.resolve(result)
 			})
@@ -256,7 +230,7 @@ export class HomeAssistant extends EventEmitter {
 
 			let resolving: Promise<Entity[]>
 			if (resolve) {
-				resolving = this.get_all_entities()
+				resolving = this.get_entities()
 			} else {
 				resolving = Promise.resolve([])
 			}
@@ -281,7 +255,7 @@ export class HomeAssistant extends EventEmitter {
 	/** The domains that entities exist for, such as light or sensor. Not every loaded component has entities. */
 	async get_entity_domains(): Promise<string[]> {
 		const states = await this.get_states()
-		const entities = await this.get_all_entities()
+		const entities = await this.get_entities()
 		const domains = [...states, ...entities].map(item => entityDomain(item.entity_id)).filter(Boolean)
 		return [...new Set(domains)].sort()
 	}
@@ -296,15 +270,6 @@ export class HomeAssistant extends EventEmitter {
 		return this.send_with_single_response('config/device_registry/list', (data: any) => {
 			return Promise.resolve(asList<Device>(data))
 		})
-	}
-
-	get_device(deviceId: string): Promise<Device | undefined> {
-		return this.get_all_devices().then(devices => devices.find(device => device.id === deviceId))
-	}
-
-	get_devices_by_area(areaId?: string): Promise<Device[]> {
-		const area = areaId?.trim();
-		return this.get_all_devices().then(devices => devices.filter(device => !area || device.area_id === area))
 	}
 
 	get_categories(scope: string): Promise<any[]> {

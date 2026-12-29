@@ -1,6 +1,6 @@
 import { IDataObject, IExecuteFunctions, INodeExecutionData, INodeProperties, NodeOperationError } from "n8n-workflow"
 import { HomeAssistant } from "../HomeAssistant";
-import { forEachItem, mapResults } from "../utils";
+import { forEachItem, mapResults, once, ownCopy } from "../utils";
 
 export const configOperations: INodeProperties[] = [
 	{
@@ -36,11 +36,13 @@ export async function executeConfigOperations(t: IExecuteFunctions, assistant: H
 	const operation = t.getNodeParameter('operation', 0); // all operations are the same
 
 	switch (operation) {
-		case 'get':
-			return mapResults(t, items, await forEachItem(t, items, async () => {
-				const config = await assistant.get_system_config();
-				return [config as any];
+		case 'get': {
+			const load = once(() => assistant.get_system_config());
+			return mapResults(t, items, await forEachItem(t, items, async (i) => {
+				const config = await load();
+				return ownCopy([config as any], i);
 			}));
+		}
 		default:
 			throw new NodeOperationError(t.getNode(), `Unknown operation: ${operation}`);
 	}

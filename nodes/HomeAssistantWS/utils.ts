@@ -62,3 +62,9 @@ function itemError(t: IExecuteFunctions, error: any, itemIndex: number): Error {
 export function ownCopy<T extends IDataObject[]>(data: T, itemIndex: number): T {
 	return itemIndex === 0 ? data : deepCopy(data);
 }
+
+/** Loads on the first call. Every call returns that same promise, also when it is rejected. */
+export function once<T>(load: () => Promise<T>): () => Promise<T> {
+	let loading: Promise<T> | undefined;
+	return () => (loading ??= load());
+}

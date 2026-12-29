@@ -1,6 +1,6 @@
 import { IDataObject, IExecuteFunctions, INodeExecutionData, INodeProperties, NodeOperationError } from "n8n-workflow"
 import { HomeAssistant } from "../HomeAssistant";
-import { forEachItem, mapResults } from "../utils";
+import { forEachItem, mapResults, once, ownCopy } from "../utils";
 
 export const deviceOperations: INodeProperties[] = [
 	{
@@ -79,11 +79,14 @@ export async function executeDeviceOperation(t: IExecuteFunctions, assistant: Ho
 	const operation = t.getNodeParameter("operation", 0) as string
 
 	switch (operation) {
-		case 'list':
+		case 'list': {
+			const load = once(() => assistant.get_all_devices());
 			return mapResults(t, items, await forEachItem(t, items, async (i) => {
-				const areaId = t.getNodeParameter('additionalFields.areaId', i, '', {extractValue: true}) as string;
-				return await assistant.get_devices_by_area(areaId) as any[];
+				const areaId = (t.getNodeParameter('additionalFields.areaId', i, '', {extractValue: true}) as string)?.trim();
+				const matching = (await load()).filter((device) => !areaId || device.area_id === areaId);
+				return ownCopy(matching as any[], i);
 			}));
+		}
 		default:
 			throw new NodeOperationError(t.getNode(), `Unknown operation: ${operation}`);
 	}

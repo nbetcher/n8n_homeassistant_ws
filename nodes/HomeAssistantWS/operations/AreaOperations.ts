@@ -1,6 +1,6 @@
 import { IDataObject, IExecuteFunctions, INodeExecutionData, INodeProperties, NodeOperationError } from "n8n-workflow";
 import { HomeAssistant } from "../HomeAssistant";
-import { forEachItem, mapResults, ownCopy } from "../utils";
+import { forEachItem, mapResults, once, ownCopy } from "../utils";
 
 export const areaOperations: INodeProperties[] = [
 	{
@@ -34,10 +34,9 @@ export async function executeAreaOperation(t: IExecuteFunctions, assistant: Home
 	switch (operation) {
 		case 'list': {
 			// no need to get areas for each item, its all the same
-			let areas: Promise<IDataObject[]> | undefined;
+			const load = once(() => assistant.get_areas());
 			return mapResults(t, items, await forEachItem(t, items, async (i) => {
-				areas ??= assistant.get_areas() as Promise<any[]>;
-				return ownCopy(await areas, i);
+				return ownCopy(await load() as any[], i);
 			}));
 		}
 		default:

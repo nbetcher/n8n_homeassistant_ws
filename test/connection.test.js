@@ -1124,3 +1124,29 @@ describe('fixes: client', { concurrency: true }, () => {
 		await assertReceivesEventsOnce(ha, run);
 	});
 });
+
+describe('fixes: operations', { concurrency: true }, () => {
+	scenario('ask Home Assistant once however many input items there are', async (ha) => {
+		ha.results['config/device_registry/list'] = [{ id: 'a', area_id: 'kitchen' }, { id: 'b', area_id: 'hall' }];
+		ha.results['config/entity_registry/list'] = [{ entity_id: 'light.a', device_id: 'a' }, { entity_id: 'sensor.b', device_id: 'b' }];
+		const three = (item) => execute(ha, [item, item, item]);
+		await three({ resource: 'device', operation: 'list' });
+		assert.strictEqual(ha.counts['config/device_registry/list'], 1);
+		ha.counts = {};
+		const [entities] = await three({ resource: 'entity', operation: 'list', 'additionalFields.entityType': 'light' });
+		assert.strictEqual(ha.counts['config/device_registry/list'], 1);
+		assert.strictEqual(ha.counts['config/entity_registry/list'], 1);
+		assert.deepStrictEqual(entities.map((item) => item.json.entity_id), ['light.a', 'light.a', 'light.a']);
+		assert.notStrictEqual(entities[0].json, entities[1].json);
+		ha.counts = {};
+		await three({ resource: 'config', operation: 'get' });
+		assert.strictEqual(ha.counts.get_config, 2); // one while connecting, one for all three items
+	});
+
+	scenario('filter each input item by its own settings', async (ha) => {
+		ha.results['config/device_registry/list'] = [{ id: 'a', area_id: 'kitchen' }, { id: 'b', area_id: 'hall' }];
+		const item = (area) => ({ resource: 'device', operation: 'list', 'additionalFields.areaId': area });
+		const [devices] = await execute(ha, [item('kitchen'), item('hall'), item(' ')]);
+		assert.deepStrictEqual(devices.map(({ json, pairedItem }) => [json.id, pairedItem.item]), [['a', 0], ['b', 1], ['a', 2], ['b', 2]]);
+	});
+});
