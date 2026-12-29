@@ -8,6 +8,7 @@ import {
 import { MAIN } from './connectionTypes';
 import { load_device_options, load_entity_options, load_trigger_options } from './loadOptions';
 import { startTrigger } from './startTrigger';
+import { getTriggerSettingColumns } from './triggerSettings';
 import { credentialTest } from './cred';
 
 export class HomeAssistantWsTrigger implements INodeType {
@@ -98,6 +99,36 @@ export class HomeAssistantWsTrigger implements INodeType {
 					loadOptionsMethod: 'load_trigger_options',
 				},
 			},
+			{
+				displayName: 'Trigger Settings',
+				name: 'triggerSettings',
+				type: 'resourceMapper',
+				description:
+					'What the selected triggers take on top of the selection, such as the threshold of a sensor trigger. Home Assistant refuses a sensor trigger that has neither Above nor Below.',
+				default: {
+					mappingMode: 'defineBelow',
+					value: null,
+				},
+				noDataExpression: true,
+				displayOptions: {
+					show: {
+						resource: ['trigger'],
+					},
+				},
+				typeOptions: {
+					loadOptionsDependsOn: ['deviceId', 'triggerId'],
+					resourceMapper: {
+						resourceMapperMethod: 'getTriggerSettingColumns',
+						mode: 'add',
+						fieldWords: {
+							singular: 'setting',
+							plural: 'settings',
+						},
+						addAllFields: false,
+						supportAutoMap: false,
+					},
+				},
+			},
 		],
 		credentials: [
 			{
@@ -113,6 +144,9 @@ export class HomeAssistantWsTrigger implements INodeType {
 			load_entity_options,
 			load_device_options,
 			load_trigger_options,
+		},
+		resourceMapping: {
+			getTriggerSettingColumns,
 		},
 		credentialTest,
 	};
@@ -135,7 +169,14 @@ export class HomeAssistantWsTrigger implements INodeType {
 				case 'trigger': {
 					const triggerId = this.getNodeParameter('triggerId', null, {});
 					const deviceId = this.getNodeParameter('deviceId', null, {});
-					await assistant.subscribe_trigger(deviceId as string, triggerId as string[], onEvent);
+					// Asking for ".value" makes n8n convert each setting to the type of its field.
+					const settings = this.getNodeParameter('triggerSettings.value', {}) ?? {};
+					await assistant.subscribe_trigger(
+						deviceId as string,
+						triggerId as string[],
+						onEvent,
+						settings as Record<string, unknown>,
+					);
 					break;
 				}
 				default:

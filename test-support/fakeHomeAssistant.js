@@ -39,6 +39,8 @@ class FakeHomeAssistant {
 	counts = {};
 	/** Refuses the commands this returns true for. */
 	refuseWhen = () => false;
+	/** Answers a command from its parameters. Returning undefined leaves it to the fixed results. */
+	answer = () => undefined;
 	/** Milliseconds to wait before answering. */
 	latency = 0;
 	port = 0;
@@ -103,7 +105,11 @@ class FakeHomeAssistant {
 				'device_automation/trigger/list': [BUTTON_JSON],
 				...this.results,
 			};
-			reply({ type: 'result', success: true, result: results[type] ?? null });
+			reply({
+				type: 'result',
+				success: true,
+				result: this.answer(type, params) ?? results[type] ?? null,
+			});
 		});
 	}
 

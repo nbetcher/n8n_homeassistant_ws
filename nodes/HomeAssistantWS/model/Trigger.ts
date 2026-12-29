@@ -18,3 +18,32 @@ export function triggerId(trigger: Trigger): string {
 export function triggerName(trigger: Trigger): string {
 	return [trigger.type, trigger.subtype].filter(Boolean).join(': ');
 }
+
+/** A setting a device trigger takes on top of what the list returns, such as the threshold "above". */
+export interface TriggerSetting {
+	name: string;
+	/** The type of the form field in Home Assistant, such as float or positive_time_period_dict. */
+	type?: string;
+	required?: boolean;
+	description?: { suffix?: string };
+	options?: unknown;
+	[key: string]: unknown;
+}
+
+/** The listed triggers that were selected by ID, and the selected IDs that are not listed. */
+export function selectTriggers(
+	listed: Trigger[],
+	selected: unknown,
+): { triggers: Trigger[]; wanted: string[]; missing: string[] } {
+	// An expression can supply a single ID as text, and text.includes() would match parts of it.
+	const wanted = [selected]
+		.flat()
+		.map((id) => String(id ?? ''))
+		.filter((id) => id.trim());
+	const ids = new Set(listed.map(triggerId));
+	return {
+		triggers: listed.filter((trigger) => wanted.includes(triggerId(trigger))),
+		wanted,
+		missing: wanted.filter((id) => !ids.has(id)),
+	};
+}

@@ -6,8 +6,13 @@ import { Config } from './model/Config';
 import { Device } from './model/Device';
 import { Entity, entityDomain, toEntity } from './model/Entity';
 import { State } from './model/State';
-import { Trigger, triggerId } from './model/Trigger';
-import { AccessError, ConfigurationError, SocketConnection } from './SocketConnection';
+import { selectTriggers, Trigger, TriggerSetting } from './model/Trigger';
+import {
+	AccessError,
+	CommandError,
+	ConfigurationError,
+	SocketConnection,
+} from './SocketConnection';
 
 import { ServiceAction } from './model/ServiceAction';
 
@@ -327,33 +332,90 @@ export class HomeAssistant extends EventEmitter {
 		return this.subscribe_generic('subscribe_trigger', { trigger: triggers }, onEvent);
 	}
 
-	/** Subscribes to all the given device triggers, or throws a ConfigurationError and subscribes to none. */
+	/** The settings a device trigger takes, such as above and below for a sensor. Most triggers take none. */
+	get_trigger_settings(trigger: Trigger): Promise<TriggerSetting[]> {
+		return this.send_with_single_response(
+			'device_automation/trigger/capabilities',
+			(data: any) =>
+				Promise.resolve(
+					asList<TriggerSetting>(data?.extra_fields).filter(
+						(setting) => typeof setting?.name === 'string',
+					),
+				),
+			{ trigger },
+		);
+	}
+
+	/**
+	 * Subscribes to all the given device triggers, or throws a ConfigurationError and subscribes to none.
+	 * Each setting is added to the triggers that take it.
+	 */
 	async subscribe_trigger(
 		device_id: string,
 		trigger: string | string[],
 		onEvent: (event: any) => void,
+		settings: Record<string, unknown> = {},
 	): Promise<void> {
-		// An expression can supply a single ID as text, and text.includes() would match parts of it.
-		const wanted = (Array.isArray(trigger) ? trigger : [trigger])
-			.map((id) => String(id ?? ''))
-			.filter((id) => id.trim());
+		const { triggers, wanted, missing } = selectTriggers(
+			await this.get_triggers_for_device(device_id),
+			trigger,
+		);
 		if (wanted.length === 0) {
 			throw new ConfigurationError('No device trigger is selected');
 		}
-
-		const triggers = await this.get_triggers_for_device(device_id);
-		const listed = new Set(triggers.map(triggerId));
-		const missing = wanted.filter((id) => !listed.has(id));
 		if (missing.length > 0) {
 			throw new ConfigurationError(
 				`Device trigger not found on device "${device_id}": ${missing.join(', ')}`,
 			);
 		}
 
-		return this.subscribe_trigger_mapped(
-			triggers.filter((t) => wanted.includes(triggerId(t))),
-			onEvent,
+		// A field that was added but left unset is not a setting.
+		const given = Object.entries(settings ?? {}).filter(
+			([, value]) => value !== null && value !== undefined && value !== '',
 		);
+		let configured = triggers;
+		if (given.length > 0) {
+			// Home Assistant refuses a trigger that carries a key it does not know.
+			const taken = new Set<string>();
+			configured = [];
+			for (const one of triggers) {
+				const names = (await this.get_trigger_settings(one)).map((setting) => setting.name);
+				const own = given.filter(([name]) => names.includes(name));
+				own.forEach(([name]) => taken.add(name));
+				configured.push({ ...one, ...Object.fromEntries(own) });
+			}
+			const unused = given.map(([name]) => name).filter((name) => !taken.has(name));
+			if (unused.length > 0) {
+				throw new ConfigurationError(
+					`No selected device trigger takes the setting: ${unused.join(', ')}`,
+				);
+			}
+		}
+
+		try {
+			await this.subscribe_trigger_mapped(configured, onEvent);
+		} catch (error) {
+			throw error instanceof CommandError ? await this.withSettingsHint(error, triggers) : error;
+		}
+	}
+
+	/** A refused trigger often lacks a setting it requires. Home Assistant's message does not say where to give it. */
+	private async withSettingsHint(error: CommandError, triggers: Trigger[]): Promise<Error> {
+		try {
+			const names = new Set<string>();
+			for (const one of triggers) {
+				(await this.get_trigger_settings(one)).forEach((setting) => names.add(setting.name));
+			}
+			if (names.size === 0) {
+				return error;
+			}
+			return new CommandError(
+				`${error.message}. A selected trigger takes settings (${[...names].join(', ')}). Set them under Trigger Settings.`,
+				error.code,
+			);
+		} catch {
+			return error;
+		}
 	}
 
 	async subscribe_generic(type: string, params: any, onEvent: (event: any) => void): Promise<void> {

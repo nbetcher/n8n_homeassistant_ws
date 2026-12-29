@@ -4,10 +4,12 @@ const assert = require('node:assert');
 const { describe, it } = require('node:test');
 
 const { FakeHomeAssistant } = require('../test-support/fakeHomeAssistant');
-const { executeNode } = require('../test-support/n8n');
+const { callEditorMethod, executeNode, startTriggerNode } = require('../test-support/n8n');
 
 const NODES = '../dist/nodes/HomeAssistantWS/';
 const { HomeAssistantWs } = require(NODES + 'HomeAssistantWs.node');
+const { HomeAssistantWsTrigger } = require(NODES + 'HomeAssistantWsTrigger.node');
+const { triggerId } = require(NODES + 'model/Trigger');
 
 function inN8n(name, test) {
 	it(name, { timeout: 20000 }, async () => {
@@ -92,5 +94,137 @@ describe('in n8n: service actions keep what expressions supply', { concurrency: 
 			entity_id: ['light.desk', 'light.shelf'],
 			data: { level: 3 },
 		});
+	});
+});
+
+const BUTTON = { platform: 'device', domain: 'button', device_id: 'device', type: 'pressed' };
+const TEMPERATURE = {
+	platform: 'device',
+	domain: 'sensor',
+	device_id: 'device',
+	entity_id: 'registry-id-of-the-sensor',
+	type: 'temperature',
+};
+const SENSOR_SETTINGS = [
+	{ name: 'above', optional: true, type: 'float', description: { suffix: '°C' } },
+	{ name: 'below', optional: true, type: 'float', description: { suffix: '°C' } },
+	{ name: 'for', optional: true, type: 'positive_time_period_dict' },
+];
+
+/** A device with a button and a temperature sensor. Like Home Assistant, the sensor trigger needs a threshold. */
+function withSensorDevice(ha) {
+	ha.results['device_automation/trigger/list'] = [BUTTON, TEMPERATURE];
+	ha.answer = (type, { trigger }) => {
+		if (type === 'device_automation/trigger/capabilities') {
+			return trigger.domain === 'sensor' ? { extra_fields: SENSOR_SETTINGS } : {};
+		}
+	};
+	ha.refuseWhen = (type, { trigger }) =>
+		type === 'subscribe_trigger' &&
+		trigger.some(
+			(one) => one.domain === 'sensor' && one.above === undefined && one.below === undefined,
+		);
+}
+
+function deviceTrigger(triggers, settings, schema = []) {
+	return {
+		resource: 'trigger',
+		deviceId: 'device',
+		triggerId: triggers.map(triggerId),
+		triggerSettings: {
+			mappingMode: 'defineBelow',
+			value: settings,
+			matchingColumns: [],
+			schema,
+			attemptToConvertTypes: false,
+			convertFieldsToString: false,
+		},
+	};
+}
+
+describe('in n8n: device triggers that take settings', { concurrency: true }, () => {
+	inN8n('a sensor trigger is subscribed with its threshold', async (ha) => {
+		withSensorDevice(ha);
+		const parameters = deviceTrigger([TEMPERATURE], { above: '25' }, [
+			mapperField('above', 'number'),
+		]);
+
+		const run = await startTriggerNode(HomeAssistantWsTrigger, parameters, { ha });
+		await run.stop();
+
+		assert.deepStrictEqual(ha.received.subscribe_trigger.trigger, [{ ...TEMPERATURE, above: 25 }]);
+	});
+
+	inN8n('a setting goes only to the triggers that take it', async (ha) => {
+		withSensorDevice(ha);
+		const parameters = deviceTrigger([BUTTON, TEMPERATURE], { below: 5 }, [
+			mapperField('below', 'number'),
+		]);
+
+		const run = await startTriggerNode(HomeAssistantWsTrigger, parameters, { ha });
+		await run.stop();
+
+		assert.deepStrictEqual(ha.received.subscribe_trigger.trigger, [
+			BUTTON,
+			{ ...TEMPERATURE, below: 5 },
+		]);
+	});
+
+	inN8n('a refused trigger that takes settings says which', async (ha) => {
+		withSensorDevice(ha);
+		const parameters = deviceTrigger([TEMPERATURE], null);
+
+		await assert.rejects(
+			startTriggerNode(HomeAssistantWsTrigger, parameters, { ha }),
+			/Refused.*takes settings \(above, below, for\).*Trigger Settings/s,
+		);
+	});
+
+	inN8n('a setting that no selected trigger takes is an error', async (ha) => {
+		withSensorDevice(ha);
+		const parameters = deviceTrigger([BUTTON], { above: 3 }, [mapperField('above', 'number')]);
+
+		await assert.rejects(
+			startTriggerNode(HomeAssistantWsTrigger, parameters, { ha }),
+			/No selected device trigger takes the setting: above/,
+		);
+		assert.strictEqual(ha.counts.subscribe_trigger, undefined);
+	});
+
+	inN8n('the editor offers the settings of the selected triggers', async (ha) => {
+		withSensorDevice(ha);
+		const parameters = deviceTrigger([BUTTON, TEMPERATURE], null);
+
+		const { fields } = await callEditorMethod(
+			HomeAssistantWsTrigger,
+			'resourceMapping',
+			'getTriggerSettingColumns',
+			parameters,
+			{ ha },
+		);
+
+		assert.deepStrictEqual(
+			fields.map(({ id, displayName, type, required }) => ({ id, displayName, type, required })),
+			[
+				{ id: 'above', displayName: 'Above (°C)', type: 'number', required: false },
+				{ id: 'below', displayName: 'Below (°C)', type: 'number', required: false },
+				{ id: 'for', displayName: 'For', type: 'object', required: false },
+			],
+		);
+	});
+
+	inN8n('the editor says so when the selected triggers take no settings', async (ha) => {
+		withSensorDevice(ha);
+
+		const result = await callEditorMethod(
+			HomeAssistantWsTrigger,
+			'resourceMapping',
+			'getTriggerSettingColumns',
+			deviceTrigger([BUTTON], null),
+			{ ha },
+		);
+
+		assert.deepStrictEqual(result.fields, []);
+		assert.match(result.emptyFieldsNotice, /take no settings/);
 	});
 });
