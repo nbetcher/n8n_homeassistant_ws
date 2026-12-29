@@ -3,7 +3,12 @@ const assert = require('node:assert');
 const { describe, it } = require('node:test');
 const { setTimeout: sleep } = require('node:timers/promises');
 const { NodeOperationError } = require('n8n-workflow');
-const { WebSocketServer } = require('ws');
+const {
+	BUTTON_JSON,
+	FakeHomeAssistant,
+	eventually,
+	logger,
+} = require('../test-support/fakeHomeAssistant');
 
 const NODES = '../dist/nodes/HomeAssistantWS/';
 const { timing } = require(NODES + 'SocketConnection');
@@ -26,135 +31,7 @@ Object.assign(timing, {
 	pong: 300,
 });
 
-const BUTTON_JSON = { platform: 'device', domain: 'button', device_id: 'device', type: 'pressed' };
 const BUTTON_ID = triggerId(BUTTON_JSON);
-
-const logger = { debug() {}, info() {}, warn() {}, error() {} };
-
-async function eventually(condition, message, timeout = 8000) {
-	const end = Date.now() + timeout;
-	while (!condition()) {
-		assert.ok(Date.now() < end, 'timed out: ' + message);
-		await sleep(20);
-	}
-}
-
-class FakeHomeAssistant {
-	static async start() {
-		const ha = new FakeHomeAssistant();
-		await ha.up();
-		return ha;
-	}
-
-	clients = new Set();
-	connections = 0;
-	running = true;
-	rejectToken = false;
-	upgradeStatus = 101;
-	attempts = 0;
-	results = {};
-	/** Commands to ignore, refuse or drop the connection on. */
-	ignore = new Set();
-	refuse = new Set();
-	drop = new Set();
-	/** The parameters of the last command of each type. */
-	received = {};
-	/** How many commands of each type were received. */
-	counts = {};
-	/** Refuses the commands this returns true for. */
-	refuseWhen = () => false;
-	/** Milliseconds to wait before answering. */
-	latency = 0;
-	port = 0;
-
-	async up() {
-		this.server = new WebSocketServer({
-			port: this.port,
-			host: '127.0.0.1',
-			verifyClient: (_info, done) => {
-				this.attempts++;
-				if (this.redirect) return done(false, 302, 'Found', { Location: this.redirect });
-				done(this.upgradeStatus === 101, this.upgradeStatus);
-			},
-		});
-		await new Promise((resolve) => this.server.once('listening', resolve));
-		this.port = this.server.address().port;
-		this.server.on('connection', (client) => this.accept(client));
-	}
-
-	async down() {
-		this.dropClients();
-		await new Promise((resolve) => this.server.close(resolve));
-	}
-
-	dropClients() {
-		this.clients.forEach((client) => client.terminate());
-	}
-
-	accept(client) {
-		this.connections++;
-		this.clients.add(client);
-		client.subscriptions = [];
-		client.on('close', () => this.clients.delete(client));
-		client.send('{"type":"auth_required"}');
-		client.on('message', (data) => {
-			const { type, id, ...params } = JSON.parse(data);
-			const send = (message) => client.send(JSON.stringify({ id, ...message }));
-			const reply = (message) =>
-				this.latency ? setTimeout(send, this.latency, message) : send(message);
-			this.received[type] = params;
-			this.counts[type] = (this.counts[type] ?? 0) + 1;
-			if (client.silent || this.ignore.has(type)) return;
-			if (this.drop.has(type)) return client.terminate();
-			if (type === 'auth') {
-				if (!this.rejectToken) return reply({ type: 'auth_ok' });
-				reply({ type: 'auth_invalid', message: 'Invalid access token' });
-				return client.close();
-			}
-			if (type === 'ping') return reply({ type: 'pong' });
-			if (this.refuse.has(type) || this.refuseWhen(type, params)) {
-				return reply({ type: 'result', success: false, error: { code: 'no', message: 'Refused' } });
-			}
-			if (type === 'subscribe_events') client.subscriptions.push([params.event_type, id]);
-			if (type === 'subscribe_trigger') client.subscriptions.push(['trigger', id]);
-			const results = {
-				get_config: { state: this.running ? 'RUNNING' : 'STARTING', components: [] },
-				get_states: [],
-				get_services: {},
-				echo: params,
-				call_service: { context: { id: 'done' } },
-				'config/category_registry/list': [{ scope: params.scope }],
-				'device_automation/trigger/list': [BUTTON_JSON],
-				...this.results,
-			};
-			reply({ type: 'result', success: true, result: results[type] ?? null });
-		});
-	}
-
-	fire(eventType, data = {}) {
-		for (const client of this.clients) {
-			for (const [type, id] of client.subscriptions) {
-				if (type === eventType) {
-					client.send(JSON.stringify({ id, type: 'event', event: { data } }));
-				}
-			}
-		}
-	}
-
-	get subscribed() {
-		return [...this.clients].some((client) =>
-			client.subscriptions.some(([type]) => type === 'state_changed'),
-		);
-	}
-
-	credentials = async () => ({
-		protocol: 'ws',
-		host: `127.0.0.1:${this.port}`,
-		apiKey: 'token',
-		reconnectDelay: 1,
-		requestTimeout: 1,
-	});
-}
 
 async function runTrigger(
 	ha,
@@ -235,7 +112,13 @@ function execute(ha, parameters, Node = HomeAssistantWs, context = {}) {
 		getInputData: () => parameters.map(() => ({ json: {} })),
 		getNode: () => ({ name: 'Action', type: 'test', typeVersion: 1, parameters: {} }),
 		getNodeParameter: (name, index, fallback, options) => {
-			const value = parameters[index][name] ?? fallback;
+			// Like n8n, a dotted name reaches into a parameter. Many tests here give the dotted name itself as a key.
+			const stored = parameters[index];
+			const found =
+				name in stored
+					? stored[name]
+					: name.split('.').reduce((value, key) => value?.[key], stored);
+			const value = found ?? fallback;
 			// n8n unwraps a resource locator ({ mode, value }) only when the node asks for it.
 			const isLocator =
 				value !== null && typeof value === 'object' && 'mode' in value && 'value' in value;

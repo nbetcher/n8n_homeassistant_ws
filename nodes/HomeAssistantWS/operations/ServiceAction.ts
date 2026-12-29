@@ -198,8 +198,13 @@ async function executeServiceAction(
 	if (!serviceName) {
 		throw new NodeOperationError(t.getNode(), 'Service is required', { itemIndex: item });
 	}
-	const serviceAttributeFields = (t.getNodeParameter('serviceAttributeFields', item) as IDataObject)
-		?.value as IDataObject;
+	// Asking for ".value" is what makes n8n convert and check each field against its type: without it
+	// a list typed into a list field arrives as text.
+	const serviceAttributeFields = t.getNodeParameter(
+		'serviceAttributeFields.value',
+		item,
+		{},
+	) as IDataObject;
 
 	const serviceData: IDataObject = {};
 	for (let f in serviceAttributeFields) {
