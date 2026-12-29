@@ -79,7 +79,7 @@ The primary node for interacting with Home Assistant via WebSocket API.
 
 The filters take IDs, such as the area ID `living_room`, not display names. Pick from the list, or switch to **By ID**. The entity type is the part of an entity ID before the dot, such as `sensor`.
 
-The Logbook filters are lists without a **By ID** mode. Use an expression to supply IDs there.
+The Logbook device and entity filters are lists without a **By ID** mode. Use an expression to supply IDs there.
 
 When **Continue On Fail** is enabled in the node settings, an input item that fails produces an item with the error message, and the remaining items are still processed.
 
@@ -119,7 +119,7 @@ Subscribe to any WebSocket event type not covered by the main trigger node.
 
 For both generic nodes, set the command in **Type**. Supply parameters as key-value pairs or a JSON object. The top-level keys `type` and `id` are reserved for the command and its request ID.
 
-Both action nodes can be used as tools by an AI agent. The generic node passes any command to Home Assistant with the full rights of the API key. Give an agent the Home Assistant WS node unless it needs more.
+Both action nodes are marked as usable as tools by an AI agent. Some n8n versions only offer community nodes as tools when `N8N_COMMUNITY_PACKAGES_ALLOW_TOOL_USAGE` is set to `true`. The generic node passes any command to Home Assistant with the full rights of the API key. Give an agent the Home Assistant WS node unless it needs more.
 
 ## Credentials
 
@@ -128,12 +128,12 @@ See the [Home Assistant credential guide](https://docs.n8n.io/integrations/built
 - **Protocol**: `ws` for a plain connection, which is what Home Assistant offers on port 8123, or `wss` when it is reached over HTTPS, for example through a reverse proxy.
 - **Host**: host name and port, such as `homeassistant.local:8123`. Do not include `http://`. A path is only needed behind a reverse proxy that serves Home Assistant under one. A host that cannot be used is reported as an error and not retried.
 
-Configure the final WebSocket host and protocol directly. The nodes refuse redirects to keep your API key on the configured server. If a proxy returns HTTP 401 or 403, triggers report the access failure to n8n and stop reconnecting. Triggers also stop and report when Home Assistant refuses the subscription, or when a selected device trigger no longer exists.
+Configure the final WebSocket host and protocol directly. The nodes refuse redirects to keep your API key on the configured server. If a proxy returns HTTP 401 or 403, triggers report the access failure to n8n and stop reconnecting. Triggers also stop and report when Home Assistant refuses the subscription, or when a selected device trigger is missing at the time they connect or reconnect.
 
 Two more settings control how the nodes deal with an unavailable Home Assistant:
 
 - **Reconnect Delay** (default 5 seconds): how long triggers wait between attempts to reconnect. They keep trying until Home Assistant is back, also when the workflow was activated while it was down.
-- **Request Timeout** (default 30 seconds): how long actions and editor dropdowns wait for an answer. If there is none, or the connection is lost, the node fails with an error. Actions are not repeated automatically, because Home Assistant may already have carried them out. Increase the timeout if you call scripts or services that take longer to finish. Connecting has its own fixed limits: 10 seconds to open the connection and 45 seconds for Home Assistant to finish starting.
+- **Request Timeout** (default 30 seconds): how long actions and editor dropdowns wait for an answer. If there is none, or the connection is lost, the node fails with an error. Actions are not repeated automatically, because Home Assistant may already have carried them out. Increase the timeout if you call scripts or services that take longer to finish. Connecting has its own fixed limits: 10 seconds to open the connection and 45 seconds for Home Assistant to finish starting. If it was still starting, the nodes then wait 10 more seconds for its integrations.
 
 Active workflows use changed settings after they are activated again, or after n8n restarts.
 
@@ -159,8 +159,8 @@ Tested with Node 24 and the n8n-workflow version in `package-lock.json`, and loa
   * Continue On Fail is supported, and errors name the input item.
   * Results keep fields this package does not know, such as ones added by a newer Home Assistant.
   * Values pass through unchanged. A missing or `null` value is no longer replaced by an empty one.
-  * When Continue On Fail is on, failed items carry Home Assistant's error `code`.
-  * A device trigger that no longer exists stops the trigger with an error naming it.
+  * When Continue On Fail is on, failed items carry Home Assistant's error `code`, if it sent one.
+  * A device trigger that is missing when the trigger connects or reconnects stops it with an error naming it.
   * A blank Category Scope is an error.
   * Editor dropdowns honour Request Timeout.
 * 1.0.6: Secure WebSockets (`wss`)
