@@ -160,7 +160,7 @@ async function getStates(t: IExecuteFunctions, assistant: HomeAssistant, items: 
 				(!entityType || entityDomain(state.entity_id) === entityType) &&
 				(!entityId || state.entity_id === entityId),
 			)
-			.map(({ entity, ...state }) => resolveEntities ? { ...state, entity } : state);
+			.map(({ entity, ...state }) => resolveEntities && entity ? { ...state, entity } : state);
 		return ownCopy(matching as IDataObject[], i);
 	});
 

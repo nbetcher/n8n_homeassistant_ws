@@ -81,7 +81,7 @@ The filters take IDs, such as the area ID `living_room`, not display names. Pick
 
 The Logbook device and entity filters are lists without a **By ID** mode. Use an expression to supply IDs there.
 
-When **Continue On Fail** is enabled in the node settings, an input item that fails produces an item with the error message, and the remaining items are still processed.
+When **Continue On Fail** is enabled in the node settings, an input item that fails produces an item with the error message and, if Home Assistant sent one, its error `code`, and the remaining items are still processed.
 
 **Output:** Results are what Home Assistant returned. Nothing is added or filled in, with three exceptions: entities also carry `entity_type`, `entity_name_id` and, when it is known, their `device`; states carry `entity` when **Resolve Entities** is on and the entity is in the registry; service actions carry `id` and `domain`. A value Home Assistant sent as `null` stays `null`.
 
@@ -163,6 +163,8 @@ Tested with Node 24 and the n8n-workflow version in `package-lock.json`, and loa
   * A device trigger that is missing when the trigger connects or reconnects stops it with an error naming it.
   * A blank Category Scope is an error.
   * Editor dropdowns honour Request Timeout.
+  * Map Automatically is switched off for the service field mapper. This node never read it.
+  * An active trigger keeps retrying when Home Assistant refuses a command during connection setup, or the setup fails unexpectedly, and does not repeat the same warning on every attempt. Before, activation failed.
 * 1.0.6: Secure WebSockets (`wss`)
 * 1.0.0: Initial Release
 

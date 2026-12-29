@@ -730,6 +730,7 @@ describe('review: triggers', { concurrency: true }, () => {
 		ha.dropClients();
 		await eventually(() => run.errors.length > 0, 'reported error');
 		assert.match(run.errors[0], /Device trigger not found on device "device": device\/pressed/);
+		await eventually(() => ha.clients.size === 0, 'close');
 	});
 
 	scenario('refuse a resource the trigger does not know', async (ha, start) => {
@@ -892,6 +893,17 @@ describe('review: actions', { concurrency: true }, () => {
 		await loadOptions(ha, 'load_entity_options');
 	});
 
+	scenario('resolve only states whose entity is in the registry', async (ha) => {
+		ha.results['config/device_registry/list'] = [];
+		ha.results['config/entity_registry/list'] = [{ platform: 'ghost' }, { entity_id: 'light.a' }];
+		ha.results.get_states = [{ state: 'x' }, { entity_id: 'light.unknown' }, { entity_id: 'light.a' }];
+		const [items] = await execute(ha, [{ resource: 'state', operation: 'list', 'additionalFields.resolveEntities': true }]);
+		const [nameless, unknown, known] = items.map((item) => item.json);
+		assert.strictEqual('entity' in nameless, false);
+		assert.strictEqual('entity' in unknown, false);
+		assert.strictEqual(known.entity.entity_id, 'light.a');
+	});
+
 	scenario('accept an entity type written with a trailing dot or spaces', async (ha) => {
 		ha.results['config/device_registry/list'] = [];
 		ha.results['config/entity_registry/list'] = [{ entity_id: 'sensor.temp' }, { entity_id: 'sensor_extra.temp' }];
@@ -947,7 +959,7 @@ describe('review: editor helpers', { concurrency: true }, () => {
 		assert.strictEqual((await test({ ...good, protocol: undefined })).status, 'OK');
 		assert.deepStrictEqual(await test({ ...good, host: `https://127.0.0.1:${ha.port}` }), {
 			status: 'Error',
-			message: 'Host must not include a scheme such as "https://". Enter the host name and port only, and choose the protocol separately.',
+			message: 'Host must not include a scheme such as "https://". Enter the host name and port, and choose the protocol separately.',
 		});
 		ha.rejectToken = true;
 		const rejected = await test(good);
@@ -1122,6 +1134,14 @@ describe('fixes: client', { concurrency: true }, () => {
 		await eventually(() => ha.connections === 2, 'second connection');
 		await assertReceivesEventsOnce(ha, run);
 	});
+
+	scenario('a command refused while connecting is named, with the code of Home Assistant', async (ha) => {
+		ha.refuse.add('get_config');
+		await assert.rejects(
+			execute(ha, [{ resource: 'area', operation: 'list' }]),
+			/Home Assistant refused a command: Refused \(code no\)/,
+		);
+	});
 });
 
 describe('fixes: operations', { concurrency: true }, () => {
@@ -1140,6 +1160,18 @@ describe('fixes: operations', { concurrency: true }, () => {
 		ha.counts = {};
 		await three({ resource: 'config', operation: 'get' });
 		assert.strictEqual(ha.counts.get_config, 2); // one while connecting, one for all three items
+	});
+
+	scenario('with Continue On Fail, one failed fetch gives every item the same error', async (ha) => {
+		ha.refuse.add('config/device_registry/list');
+		const item = { resource: 'device', operation: 'list' };
+		const output = await execute(ha, [item, item, item], HomeAssistantWs, { continueOnFail: () => true });
+		assert.deepStrictEqual(output, [[
+			{ json: { error: 'Refused', code: 'no' }, pairedItem: { item: 0 } },
+			{ json: { error: 'Refused', code: 'no' }, pairedItem: { item: 1 } },
+			{ json: { error: 'Refused', code: 'no' }, pairedItem: { item: 2 } },
+		]]);
+		assert.strictEqual(ha.counts['config/device_registry/list'], 1);
 	});
 
 	scenario('filter each input item by its own settings', async (ha) => {
@@ -1173,9 +1205,20 @@ describe('fixes: operations', { concurrency: true }, () => {
 	scenario('a routine connection logs nothing above debug', async (ha) => {
 		ha.results['config/area_registry/list'] = [];
 		const info = [];
-		await execute(ha, [{ resource: 'area', operation: 'list' }], HomeAssistantWs, { logger: { ...logger, info: (message) => info.push(message) } });
+		const warn = [];
+		const error = [];
+		await execute(ha, [{ resource: 'area', operation: 'list' }], HomeAssistantWs, {
+			logger: {
+				...logger,
+				info: (message) => info.push(message),
+				warn: (message) => warn.push(message),
+				error: (message) => error.push(message),
+			},
+		});
 		await eventually(() => ha.clients.size === 0, 'close', 1000);
 		assert.deepStrictEqual(info, []);
+		assert.deepStrictEqual(warn, []);
+		assert.deepStrictEqual(error, []);
 	});
 
 	scenario('refuse a blank category scope', async (ha) => {

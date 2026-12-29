@@ -161,7 +161,7 @@ export function readGenericCommand(
 		params = body;
 	} else {
 		const fields = getParameter('bodyParameters.parameters');
-		if (!Array.isArray(fields)) throw invalid('No body parameters specified');
+		if (!Array.isArray(fields)) throw invalid('No parameters specified');
 		// The editor starts with one blank row. A row without a name is not a parameter.
 		params = Object.fromEntries(
 			fields

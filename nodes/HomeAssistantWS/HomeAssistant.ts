@@ -74,7 +74,7 @@ export function websocketUrl(protocol: unknown, host: unknown): string {
 	const pastedScheme = /^[a-z][a-z0-9+.-]*:\/\//i.exec(address);
 	if (pastedScheme) {
 		throw new ConfigurationError(
-			`Host must not include a scheme such as "${pastedScheme[0]}". Enter the host name and port only, and choose the protocol separately.`,
+			`Host must not include a scheme such as "${pastedScheme[0]}". Enter the host name and port, and choose the protocol separately.`,
 		);
 	}
 	let url: URL;
@@ -248,11 +248,10 @@ export class HomeAssistant extends EventEmitter {
 			return resolving.then(entities => {
 				const resolvedData = asList<State>(data)
 					.map(state => {
-						if (resolve) {
-							return { ...state, entity: entities.find(e => e.entity_id === state.entity_id) }
-						} else {
-							return state
-						}
+						const entity = resolve && state.entity_id
+							? entities.find(e => e.entity_id === state.entity_id)
+							: undefined
+						return entity ? { ...state, entity } : state
 					})
 				return Promise.resolve(resolvedData)
 			})

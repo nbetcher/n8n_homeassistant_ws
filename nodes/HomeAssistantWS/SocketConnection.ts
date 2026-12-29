@@ -144,13 +144,18 @@ export class SocketConnection {
 
 	/**
 	 * Drops the connection because of an error. This decides how a connection ended: refused access is an
-	 * AccessError, and anything else, whatever went wrong, is a ConnectionError.
+	 * AccessError, and anything else, whatever went wrong, is a ConnectionError. The message of a refused
+	 * command says so and includes the code of Home Assistant.
 	 */
 	fail(error: Error): void {
-		this.failure ??=
-			error instanceof ConnectionError || error instanceof AccessError
-				? error
-				: new ConnectionError(error?.message ?? String(error));
+		if (error instanceof ConnectionError || error instanceof AccessError) {
+			this.failure ??= error;
+		} else if (error instanceof CommandError) {
+			const code = error.code ? ` (code ${error.code})` : '';
+			this.failure ??= new ConnectionError(`Home Assistant refused a command: ${error.message}${code}`);
+		} else {
+			this.failure ??= new ConnectionError(error?.message ?? String(error));
+		}
 		this.ws.terminate();
 	}
 
