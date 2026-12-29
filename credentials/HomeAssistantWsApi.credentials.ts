@@ -63,7 +63,7 @@ export class HomeAssistantWsApi implements ICredentialType {
 				minValue: 1,
 			},
 			default: 30,
-			description: 'How long actions, editor dropdowns and the credential test wait for Home Assistant to answer. Increase it if you call scripts or services that take longer to finish.',
+			description: 'How long actions and editor dropdowns wait for Home Assistant to answer. Increase it if you call scripts or services that take longer to finish.',
 		},
 	];
 	documentationUrl = 'https://developers.home-assistant.io/docs/api/websocket';

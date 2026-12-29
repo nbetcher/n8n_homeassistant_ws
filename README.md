@@ -13,6 +13,7 @@ Home Assistant is an open source Smart Home Automation Platform.
 [Installation](#installation)  
 [Operations](#operations)  
 [Credentials](#credentials)  
+[Compatibility](#compatibility)  
 [Resources](#resources)  
 [Version history](#version-history)  
 
@@ -82,7 +83,7 @@ The Logbook filters are lists without a **By ID** mode. Use an expression to sup
 
 When **Continue On Fail** is enabled in the node settings, an input item that fails produces an item with the error message, and the remaining items are still processed.
 
-**Output:** Results are what Home Assistant returned. Nothing is added or filled in, with three exceptions: entities also carry `entity_type`, `entity_name_id` and, when it is known, their `device`; states carry `entity` when **Resolve Entities** is on; service actions carry `id` and `domain`. A value Home Assistant sent as `null` stays `null`.
+**Output:** Results are what Home Assistant returned. Nothing is added or filled in, with three exceptions: entities also carry `entity_type`, `entity_name_id` and, when it is known, their `device`; states carry `entity` when **Resolve Entities** is on and the entity is in the registry; service actions carry `id` and `domain`. A value Home Assistant sent as `null` stays `null`.
 
 #### 2. **Home Assistant WS Trigger** (Trigger Node)
 Triggers workflows based on Home Assistant events.
@@ -125,14 +126,14 @@ Both action nodes can be used as tools by an AI agent. The generic node passes a
 See the [Home Assistant credential guide](https://docs.n8n.io/integrations/builtin/credentials/homeassistant/) for how to create the API key (a long-lived access token).
 
 - **Protocol**: `ws` for a plain connection, which is what Home Assistant offers on port 8123, or `wss` when it is reached over HTTPS, for example through a reverse proxy.
-- **Host**: host name and port only, such as `homeassistant.local:8123`. Do not include `http://`. A path is only needed behind a reverse proxy that serves Home Assistant under one. A host that cannot be used is reported as an error and not retried.
+- **Host**: host name and port, such as `homeassistant.local:8123`. Do not include `http://`. A path is only needed behind a reverse proxy that serves Home Assistant under one. A host that cannot be used is reported as an error and not retried.
 
 Configure the final WebSocket host and protocol directly. The nodes refuse redirects to keep your API key on the configured server. If a proxy returns HTTP 401 or 403, triggers report the access failure to n8n and stop reconnecting. Triggers also stop and report when Home Assistant refuses the subscription, or when a selected device trigger no longer exists.
 
 Two more settings control how the nodes deal with an unavailable Home Assistant:
 
 - **Reconnect Delay** (default 5 seconds): how long triggers wait between attempts to reconnect. They keep trying until Home Assistant is back, also when the workflow was activated while it was down.
-- **Request Timeout** (default 30 seconds): how long actions wait for an answer. If there is none, or the connection is lost, the node fails with an error. Actions are not repeated automatically, because Home Assistant may already have carried them out. Increase the timeout if you call scripts or services that take longer to finish. Connecting has its own fixed limits: 10 seconds to open the connection and 45 seconds for Home Assistant to finish starting.
+- **Request Timeout** (default 30 seconds): how long actions and editor dropdowns wait for an answer. If there is none, or the connection is lost, the node fails with an error. Actions are not repeated automatically, because Home Assistant may already have carried them out. Increase the timeout if you call scripts or services that take longer to finish. Connecting has its own fixed limits: 10 seconds to open the connection and 45 seconds for Home Assistant to finish starting.
 
 Active workflows use changed settings after they are activated again, or after n8n restarts.
 
