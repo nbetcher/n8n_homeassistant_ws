@@ -329,19 +329,24 @@ export class HomeAssistant extends EventEmitter {
 		return this.subscribe_generic('subscribe_trigger', { trigger: triggers }, onEvent)
 	}
 
+	/** Subscribes to all the given device triggers, or throws a ConfigurationError and subscribes to none. */
 	async subscribe_trigger(device_id: string, trigger: string | string[], onEvent: (event: any) => void): Promise<void> {
-		const triggers = await this.get_triggers_for_device(device_id)
-
 		// An expression can supply a single ID as text, and text.includes() would match parts of it.
-		const wanted = (Array.isArray(trigger) ? trigger : [trigger]).map(String);
-		const triggerArray = triggers.filter((t: Trigger) => wanted.includes(triggerId(t)));
-
-
-		if (triggerArray.length <= 0) {
-			throw new Error("trigger not found")
-		} else {
-			return this.subscribe_trigger_mapped(triggerArray, onEvent)
+		const wanted = (Array.isArray(trigger) ? trigger : [trigger])
+			.map(id => String(id ?? ''))
+			.filter(id => id.trim());
+		if (wanted.length === 0) {
+			throw new ConfigurationError('No device trigger is selected');
 		}
+
+		const triggers = await this.get_triggers_for_device(device_id);
+		const listed = new Set(triggers.map(triggerId));
+		const missing = wanted.filter(id => !listed.has(id));
+		if (missing.length > 0) {
+			throw new ConfigurationError(`Device trigger not found on device "${device_id}": ${missing.join(', ')}`);
+		}
+
+		return this.subscribe_trigger_mapped(triggers.filter(t => wanted.includes(triggerId(t))), onEvent);
 	}
 
 	async subscribe_generic(type: string, params: any, onEvent: (event: any) => void): Promise<void> {

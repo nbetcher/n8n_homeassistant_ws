@@ -1,4 +1,4 @@
-import { INodeType, INodeTypeDescription, ITriggerFunctions, ITriggerResponse } from "n8n-workflow";
+import { INodeType, INodeTypeDescription, ITriggerFunctions, ITriggerResponse, NodeOperationError } from "n8n-workflow";
 import { MAIN } from './connectionTypes';
 import { load_device_options, load_entity_options, load_trigger_options } from "./loadOptions";
 import { startTrigger } from "./startTrigger";
@@ -132,6 +132,8 @@ export class HomeAssistantWsTrigger implements INodeType {
 					await assistant.subscribe_trigger(deviceId as string, triggerId as string[], onEvent);
 					break;
 				}
+				default:
+					throw new NodeOperationError(this.getNode(), `Unknown resource: ${resource}`);
 			}
 		});
 	}

@@ -711,6 +711,31 @@ describe('review: triggers', { concurrency: true }, () => {
 		ha.refuse.delete('get_config');
 		await assertReceivesEventsOnce(ha, run);
 	});
+
+	scenario('name a selected device trigger that Home Assistant no longer lists', async (ha, start) => {
+		ha.results['device_automation/trigger/list'] = [BUTTON_JSON];
+		await assert.rejects(
+			start({ resource: 'trigger', params: { triggerId: [BUTTON_ID, 'device/pressed/button_9'] } }),
+			/Device trigger not found on device "device": device\/pressed\/button_9/,
+		);
+		assert.strictEqual(ha.received.subscribe_trigger, undefined);
+	});
+
+	scenario('say so when no device trigger is selected', async (ha, start) => {
+		await assert.rejects(start({ resource: 'trigger', params: { triggerId: [] } }), /No device trigger is selected/);
+	});
+
+	scenario('stop with the reason when a device trigger is gone after a restart', async (ha, start) => {
+		const run = await start({ resource: 'trigger' });
+		ha.results['device_automation/trigger/list'] = [];
+		ha.dropClients();
+		await eventually(() => run.errors.length > 0, 'reported error');
+		assert.match(run.errors[0], /Device trigger not found on device "device": device\/pressed/);
+	});
+
+	scenario('refuse a resource the trigger does not know', async (ha, start) => {
+		await assert.rejects(start({ resource: 'nonsense' }), /Unknown resource: nonsense/);
+	});
 });
 
 describe('review: timing', () => {
