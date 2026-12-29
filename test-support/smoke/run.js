@@ -85,7 +85,7 @@ class LocalN8n {
 	}
 
 	start() {
-		const log = fs.openSync(this.log, 'w');
+		const log = fs.openSync(this.log, 'a');
 		this.server = spawn(this.binary, ['start'], {
 			env: { ...this.env, N8N_LISTEN_ADDRESS: '127.0.0.1' },
 			stdio: ['ignore', log, log],
@@ -94,6 +94,12 @@ class LocalN8n {
 
 	logs() {
 		return fs.existsSync(this.log) ? fs.readFileSync(this.log, 'utf8') : '';
+	}
+
+	async stopServer() {
+		const exited = new Promise((resolve) => this.server.once('exit', resolve));
+		this.server.kill();
+		await exited;
 	}
 
 	stop() {
@@ -139,7 +145,14 @@ class DockerN8n {
 	}
 
 	start() {
-		return this.shell('exec n8n start >/tmp/n8n.log 2>&1', '-d');
+		// The shell becomes n8n, so its process ID is the one of n8n.
+		return this.shell('echo $$ >/tmp/n8n.pid; exec n8n start >>/tmp/n8n.log 2>&1', '-d');
+	}
+
+	stopServer() {
+		return this.shell(
+			'pid=$(cat /tmp/n8n.pid); kill "$pid"; while kill -0 "$pid" 2>/dev/null; do sleep 1; done',
+		);
 	}
 
 	logs() {
@@ -243,8 +256,20 @@ async function main() {
 		console.log(`ok - ${text}`);
 	};
 
+	const ready = () =>
+		eventually(
+			async () => (await fetch(`${N8N}/healthz/readiness`)).ok,
+			'n8n to become ready',
+			180000,
+		);
+
 	try {
 		await n8n.install();
+		// A new n8n makes its encryption key when its server first starts. Until then its commands
+		// cannot store a credential.
+		await n8n.start();
+		await ready();
+		await n8n.stopServer();
 		await n8n.cli('import:credentials', `--input=${n8n.files}/credentials.json`);
 		await n8n.cli('import:workflow', `--input=${n8n.files}/actions.json`);
 		await n8n.cli('import:workflow', `--input=${n8n.files}/triggers.json`);
@@ -278,11 +303,7 @@ async function main() {
 			}
 		}
 		await n8n.start();
-		await eventually(
-			async () => (await fetch(`${N8N}/healthz/readiness`)).ok,
-			'n8n to become ready',
-			180000,
-		);
+		await ready();
 		const editor = new Editor();
 		await editor.signIn();
 
