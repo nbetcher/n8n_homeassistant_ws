@@ -39,7 +39,7 @@ function toMilliseconds(seconds: unknown, defaultSeconds: number): number {
 }
 
 /** Builds the address to connect to, and refuses settings that can never work. */
-function websocketUrl(protocol: unknown, host: unknown): string {
+export function websocketUrl(protocol: unknown, host: unknown): string {
 	// Credentials saved before the protocol could be chosen always used ws.
 	const scheme = String(protocol ?? '').trim().toLowerCase() || 'ws';
 	if (scheme !== 'ws' && scheme !== 'wss') {

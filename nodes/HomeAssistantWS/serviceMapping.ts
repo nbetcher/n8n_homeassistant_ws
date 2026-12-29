@@ -93,7 +93,7 @@ function selectOptions(options: unknown): INodePropertyOptions[] {
  * also the type for fields that take a list or an object, such as the object, duration and entity
  * selectors: an expression can then supply either. 'object' would refuse lists and entity IDs.
  */
-function fieldType(selector: Record<string, any> = {}): Pick<ResourceMapperField, 'type' | 'options'> {
+export function fieldType(selector: Record<string, any> = {}): Pick<ResourceMapperField, 'type' | 'options'> {
 	const kind = Object.keys(selector)[0];
 	const config = selector[kind] ?? {};
 

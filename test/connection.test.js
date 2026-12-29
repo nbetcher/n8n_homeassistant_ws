@@ -56,6 +56,8 @@ class FakeHomeAssistant {
 	drop = new Set();
 	/** The parameters of the last command of each type. */
 	received = {};
+	/** How many commands of each type were received. */
+	counts = {};
 	/** Refuses the commands this returns true for. */
 	refuseWhen = () => false;
 	/** Milliseconds to wait before answering. */
@@ -97,6 +99,7 @@ class FakeHomeAssistant {
 			const send = (message) => client.send(JSON.stringify({ id, ...message }));
 			const reply = (message) => (this.latency ? setTimeout(send, this.latency, message) : send(message));
 			this.received[type] = params;
+			this.counts[type] = (this.counts[type] ?? 0) + 1;
 			if (client.silent || this.ignore.has(type)) return;
 			if (this.drop.has(type)) return client.terminate();
 			if (type === 'auth') {
@@ -212,7 +215,12 @@ function execute(ha, parameters, Node = HomeAssistantWs, context = {}) {
 	return new Node().execute.call({
 		getInputData: () => parameters.map(() => ({ json: {} })),
 		getNode: () => ({ name: 'Action', type: 'test', typeVersion: 1, parameters: {} }),
-		getNodeParameter: (name, index, fallback) => parameters[index][name] ?? fallback,
+		getNodeParameter: (name, index, fallback, options) => {
+			const value = parameters[index][name] ?? fallback;
+			// n8n unwraps a resource locator ({ mode, value }) only when the node asks for it.
+			const isLocator = value !== null && typeof value === 'object' && 'mode' in value && 'value' in value;
+			return options?.extractValue && isLocator ? value.value : value;
+		},
 		getCredentials: ha.credentials,
 		helpers: {
 			returnJsonArray,
@@ -232,6 +240,7 @@ function loadOptions(ha, method, parameters = {}) {
 	const methods = { ...new HomeAssistantWsTrigger().methods.loadOptions, ...action.loadOptions, ...action.listSearch };
 	return methods[method].call({
 		getNodeParameter: (name, fallback) => parameters[name] ?? fallback,
+		getNode: () => ({ name: 'Editor', type: 'test', typeVersion: 1, parameters: {} }),
 		getCredentials: ha.credentials,
 		logger,
 	});
@@ -601,6 +610,7 @@ describe('editor helpers', { concurrency: true }, () => {
 		} } } };
 		const { fields } = await getMappingColumns.call({
 			getNodeParameter: (name) => name === 'serviceDomainId' ? 'script' : 'demo',
+			getNode: () => ({ name: 'Editor', type: 'test', typeVersion: 1, parameters: {} }),
 			getCredentials: ha.credentials,
 			logger,
 		});
@@ -618,6 +628,7 @@ describe('editor helpers', { concurrency: true }, () => {
 	scenario('loading the fields of a service closes the connection', async (ha) => {
 		await getMappingColumns.call({
 			getNodeParameter: () => 'lock',
+			getNode: () => ({ name: 'Editor', type: 'test', typeVersion: 1, parameters: {} }),
 			getCredentials: ha.credentials,
 			logger,
 		});
@@ -879,6 +890,7 @@ describe('review: editor helpers', { concurrency: true }, () => {
 		} } };
 		const { fields } = await getMappingColumns.call({
 			getNodeParameter: (name) => (name === 'serviceDomainId' ? 'light' : 'turn_on'),
+			getNode: () => ({ name: 'Editor', type: 'test', typeVersion: 1, parameters: {} }),
 			getCredentials: ha.credentials,
 			logger,
 		});
@@ -950,5 +962,30 @@ describe('review: editor helpers', { concurrency: true }, () => {
 			(await loadOptions(ha, 'load_trigger_options', { deviceId: 'dev' })).map((option) => option.name),
 			['turned_on (light.lamp)', 'turned_on (Door)'],
 		);
+	});
+});
+
+describe('fixes: harness', { concurrency: true }, () => {
+	scenario('read resource locator values the way n8n hands them over', async (ha) => {
+		const pick = (value) => ({ __rl: true, mode: 'list', value });
+		ha.results['config/device_registry/list'] = [{ id: 'a', area_id: 'kitchen' }, { id: 'b', area_id: 'hall' }];
+		ha.results['config/entity_registry/list'] = [{ entity_id: 'light.a', device_id: 'a' }, { entity_id: 'sensor.b', device_id: 'b' }];
+		ha.results.get_states = [{ entity_id: 'light.a' }, { entity_id: 'sensor.b' }];
+		const ids = async (parameters, key) => (await execute(ha, [parameters]))[0].map((item) => item.json[key]);
+		const list = (resource, field, value) => ({ resource, operation: 'list', [`additionalFields.${field}`]: pick(value) });
+		assert.deepStrictEqual(await ids(list('device', 'areaId', 'kitchen'), 'id'), ['a']);
+		assert.deepStrictEqual(await ids(list('entity', 'areaId', 'hall'), 'entity_id'), ['sensor.b']);
+		assert.deepStrictEqual(await ids(list('entity', 'entityType', 'light'), 'entity_id'), ['light.a']);
+		assert.deepStrictEqual(await ids(list('entity', 'deviceId', 'b'), 'entity_id'), ['sensor.b']);
+		assert.deepStrictEqual(await ids(list('state', 'entityId', 'sensor.b'), 'entity_id'), ['sensor.b']);
+		assert.deepStrictEqual(await ids(list('state', 'entityType', 'light'), 'entity_id'), ['light.a']);
+		assert.deepStrictEqual(await ids(list('state', 'areaId', 'kitchen'), 'entity_id'), ['light.a']);
+		await execute(ha, [{
+			resource: 'serviceAction', operation: 'execute',
+			serviceDomainId: pick('light'), serviceId: pick('turn_on'),
+			serviceAttributeFields: { value: {} }, additionalFields: {},
+		}]);
+		assert.strictEqual(ha.received.call_service.domain, 'light');
+		assert.strictEqual(ha.received.call_service.service, 'turn_on');
 	});
 });
