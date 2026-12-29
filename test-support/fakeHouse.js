@@ -57,16 +57,23 @@ const HOUSE = {
 /** Starts the fake house. Every command it receives is passed to onCommand. */
 async function startFakeHouse({ port = 0, onCommand = () => {} } = {}) {
 	const ha = await FakeHomeAssistant.start({ port, results: HOUSE, onCommand });
-	ha.answer = (type, { trigger }) =>
-		type === 'device_automation/trigger/capabilities' && trigger?.domain === 'sensor'
-			? {
-					extra_fields: [
-						{ name: 'above', optional: true, type: 'float' },
-						{ name: 'below', optional: true, type: 'float' },
-						{ name: 'for', optional: true, type: 'positive_time_period_dict' },
-					],
-				}
-			: undefined;
+	/** While true the remote has no triggers, as after a restart during which its integration is late. */
+	ha.remoteIsLate = false;
+	ha.answer = (type, { trigger }) => {
+		if (type === 'device_automation/trigger/list' && ha.remoteIsLate) {
+			return [];
+		}
+		if (type === 'device_automation/trigger/capabilities' && trigger?.domain === 'sensor') {
+			return {
+				extra_fields: [
+					{ name: 'above', optional: true, type: 'float' },
+					{ name: 'below', optional: true, type: 'float' },
+					{ name: 'for', optional: true, type: 'positive_time_period_dict' },
+				],
+			};
+		}
+		return undefined;
+	};
 	// Like Home Assistant, a sensor trigger needs a threshold.
 	ha.refuseWhen = (type, { trigger }) =>
 		type === 'subscribe_trigger' &&

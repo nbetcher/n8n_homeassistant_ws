@@ -344,6 +344,41 @@ async function main() {
 			'all three triggers were activated and started executions, the sensor trigger with its threshold',
 		);
 
+		// Home Assistant restarts, and the integration of the remote is late: its triggers are missing
+		// at first. The node reports that, and n8n must start the trigger again until they are back.
+		const restart = received.length;
+		const listedSinceRestart = () =>
+			received.slice(restart).filter((one) => one.type === 'device_automation/trigger/list').length;
+		house.remoteIsLate = true;
+		house.dropClients();
+		await eventually(
+			async () => listedSinceRestart() >= 2,
+			'n8n to try the device trigger again',
+			90000,
+		);
+		house.remoteIsLate = false;
+		const back = received.length;
+		await eventually(
+			async () => received.slice(back).some((one) => one.type === 'subscribe_trigger'),
+			'the device trigger to be subscribed again',
+			90000,
+		);
+		const since = Date.now();
+		await eventually(
+			async () => {
+				const { data } = await editor.request('/rest/executions?limit=100');
+				return (data.results ?? data).some(
+					(one) =>
+						one.workflowId === 'smoke-device-trigger' &&
+						one.status === 'success' &&
+						Date.parse(one.startedAt) > since,
+				);
+			},
+			'an execution of the device trigger after the restart',
+			60000,
+		);
+		step('n8n started the device trigger again after a restart in which its device was late');
+
 		const entities = await editor.ask(
 			'options',
 			'homeAssistantWsTrigger',
