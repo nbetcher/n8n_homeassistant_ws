@@ -1,5 +1,3 @@
-![Banner image](https://user-images.githubusercontent.com/10284570/173569848-c624317f-42b1-45a6-ab09-f0ea3c247648.png)
-
 # n8n-nodes-ha-websockets
 
 This is an n8n community node. It lets you use the Home Assistant Websocket API in your n8n workflows.
@@ -20,6 +18,8 @@ Home Assistant is an open source Smart Home Automation Platform.
 ## Installation
 
 Follow the [installation guide](https://docs.n8n.io/integrations/community-nodes/installation/) in the n8n community nodes documentation. The package name is `n8n-nodes-ha-websockets`.
+
+This package is not verified by n8n. n8n's documentation lists `N8N_UNVERIFIED_PACKAGES_ENABLED` with the default `false`, so set it to `true` on your n8n instance if the installation is refused or the nodes do not appear.
 
 n8n identifies a node by the name of its package. Workflows built with the nodes of the upstream package do not pick up the nodes of this one: add the nodes from this package and copy the settings over. Credentials can be reused.
 
@@ -92,6 +92,8 @@ Triggers workflows based on Home Assistant events.
 - **State Changed** - Trigger when entity states change
 - **Trigger Fired** - Trigger when device triggers fire
 
+A device trigger can take settings on top of the selection: a sensor trigger, for example, fires above or below a threshold, and Home Assistant refuses it without one. Add them under **Trigger Settings**, which lists what the selected triggers take. Each setting is given to the triggers that take it.
+
 Each State Changed trigger receives every state change from Home Assistant and filters in n8n. Leave **Entity** empty only if you want them all. Events that occur while the connection is down are not delivered later.
 
 #### 3. **Home Assistant Generic WS** (Generic Node)
@@ -125,8 +127,10 @@ Both action nodes are marked as usable as tools by an AI agent. Older n8n versio
 
 See the [Home Assistant credential guide](https://docs.n8n.io/integrations/builtin/credentials/homeassistant/) for how to create the API key (a long-lived access token).
 
+**Trigger Fired** needs the token of a user with administrator rights: Home Assistant lets only administrators subscribe to device triggers. Blanks and line breaks around a pasted key are ignored.
+
 - **Protocol**: `ws` for a plain connection, which is what Home Assistant offers on port 8123, or `wss` when it is reached over HTTPS, for example through a reverse proxy.
-- **Host**: host name and port, such as `homeassistant.local:8123`. Do not include `http://`. A path is only needed behind a reverse proxy that serves Home Assistant under one. A host that cannot be used is reported as an error and not retried.
+- **Host**: host name and port, such as `homeassistant.local:8123`. Do not include `http://`, a user name, a password or a query. A path is only needed behind a reverse proxy that serves Home Assistant under one. A host that cannot be used is reported as an error and not retried.
 
 Configure the final WebSocket host and protocol directly. The nodes refuse redirects to keep your API key on the configured server. If a proxy returns HTTP 401 or 403, triggers report the access failure to n8n and stop reconnecting. Triggers also stop and report when Home Assistant refuses the subscription, or when a selected device trigger is missing at the time they connect or reconnect.
 
@@ -166,6 +170,17 @@ Tested with Node 24 and the n8n-workflow version in `package-lock.json`, and loa
   * Listing areas, devices, entities or states, and reading the config, asks Home Assistant once per execution, not once per input item. With Continue On Fail on, a failed request gives every item the same error.
   * Map Automatically is switched off for the service field mapper. This node never read it.
   * An active trigger keeps retrying when Home Assistant refuses a command during connection setup, or the setup fails unexpectedly, and does not repeat the same warning on every attempt. Before, activation failed.
+  * Device triggers can take settings, such as the threshold of a sensor trigger, under Trigger Settings. Before, a sensor trigger could be selected and never activated.
+  * A list or number typed into a service field is sent as a list or number. Before, it was sent as text unless it came from an expression.
+  * IDs are used without the blanks around them. A target field that is left blank is not sent.
+  * A logbook device or entity filter accepts a single ID, or several separated by commas, from an expression.
+  * Listing service actions asks Home Assistant once per execution.
+  * The generic trigger emits each entry of a list event as its own item, and a plain value under `result`.
+  * The API key is used without the blanks around it. A missing key is an error and is not tried on Home Assistant.
+  * Errors about the host no longer repeat it.
+  * A logbook time that does not exist, such as February 30, is refused by Home Assistant. Before, it was moved to another date.
+  * Entity lists offer entities that have no registry entry. Lists accept a value that is not in them.
+  * Waiting for Home Assistant to finish starting works with the token of a user who is not an administrator.
 * 1.0.6: Secure WebSockets (`wss`)
 * 1.0.0: Initial Release
 

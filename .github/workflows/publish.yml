@@ -1,23 +1,97 @@
+# Publishes the package to npm when a GitHub release is published.
+#
+# One file for both phases:
+#   - NPM_TOKEN secret set   -> first release: stages the version on npm, where it is approved with 2FA.
+#   - NPM_TOKEN secret unset -> later releases: publishes through npm Trusted Publishing (OIDC), no secret.
+# Both phases attach a provenance statement, because both run in GitHub Actions on a public repository.
+# npm's Trusted Publishing cannot make the first publish: the package has to exist before a trusted
+# publisher can be configured for it.
+
 name: Publish Package to npmjs
+
 on:
   release:
     types: [published]
+
+# Nothing is granted here. Each job asks for what it needs.
+permissions: {}
+
 jobs:
-  build:
+  # Everything that runs third-party code at length (tests, docker, the n8n image) runs here,
+  # in a job that cannot mint an npm identity.
+  verify:
     runs-on: ubuntu-latest
     permissions:
       contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '24'
+
+      - name: Release tag must equal the package version
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          VERSION=$(node -p "require('./package.json').version")
+          if [ "$TAG" != "$VERSION" ]; then
+            echo "::error::Release tag '$TAG' is not the package.json version '$VERSION'"
+            exit 1
+          fi
+
+      - run: npm ci
+      - run: npm run format:check
+      - run: npm run lint
+      # Builds first, through the pretest script.
+      - run: npm test
+      - run: npm pack
+
+      - name: The tarball must not hold the TypeScript build cache
+        run: |
+          if tar -tzf n8n-nodes-ha-websockets-*.tgz | grep -q 'tsbuildinfo'; then
+            echo "::error::dist/tsconfig.tsbuildinfo is in the tarball"
+            exit 1
+          fi
+
+      - run: sh test/n8n-smoke.sh
+
+  publish:
+    needs: verify
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      # Provenance in both phases, and the npm login itself once Trusted Publishing is set up.
       id-token: write
     steps:
-      - uses: actions/checkout@v4
-      # Setup .npmrc file to publish to npm
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      # No registry-url on purpose: setup-node would write an .npmrc that expects a token.
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
-          node-version: '24.x'
-          registry-url: 'https://registry.npmjs.org'
-      - run: npm ci
-      # Builds first, through the pretest script. The publish step lints through prepublishOnly.
-      - run: npm test
-      - run: npm publish --provenance --access public
+          node-version: '24'
+
+      - name: npm must be 11.15.0 or later
+        run: |
+          required=11.15.0
+          current=$(npm --version)
+          if [ "$(printf '%s\n' "$required" "$current" | sort -V | head -n1)" != "$required" ]; then
+            echo "::error::npm $current is older than $required"
+            exit 1
+          fi
+
+      # No install scripts in the job that can publish.
+      - run: npm ci --ignore-scripts
+
+      # Build and the prepublish lint, run explicitly so the result does not depend on which
+      # lifecycle scripts "npm stage publish" runs.
+      - run: npm run prepublishOnly
+
+      - name: Publish
         env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          if [ -n "$NPM_TOKEN" ]; then
+            npm config set //registry.npmjs.org/:_authToken "$NPM_TOKEN"
+            npm stage publish . --provenance --access public
+          else
+            npm publish --provenance --access public
+          fi

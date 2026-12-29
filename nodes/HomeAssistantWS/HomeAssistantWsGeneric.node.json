@@ -6,7 +6,7 @@
 	"resources": {
 		"credentialDocumentation": [
 			{
-				"url": "https://docs.n8n.io/integrations/builtin/credentials/homeassistant/"
+				"url": "https://github.com/nbetcher/n8n_homeassistant_ws#credentials"
 			}
 		],
 		"primaryDocumentation": [
