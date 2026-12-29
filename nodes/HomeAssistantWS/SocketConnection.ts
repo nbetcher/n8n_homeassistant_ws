@@ -4,8 +4,18 @@ import { WebSocket } from 'ws';
 /** The connection failed, dropped or stopped responding. Trying again can work. */
 export class ConnectionError extends Error {}
 
-/** The server denied access during the upgrade or token exchange. */
-export class AuthenticationError extends Error {}
+/** Access was refused, or the server would send us elsewhere: a rejected API key, HTTP 401 or 403, a redirect. Trying again cannot work. */
+export class AccessError extends Error {}
+
+/** Home Assistant answered a command with an error. The code is its own, such as not_found or unknown_command. */
+export class CommandError extends Error {
+	constructor(
+		message: string,
+		readonly code?: string,
+	) {
+		super(message);
+	}
+}
 
 /** A setting is wrong. Trying again cannot work until it is corrected. */
 export class ConfigurationError extends Error {}
@@ -39,13 +49,14 @@ export class SocketConnection {
 	/** Settles once Home Assistant can be used, or the connection failed before that. */
 	readonly ready: Promise<void>;
 
-	/** Resolves with the reason once the connection is gone. Never rejects. */
+	/** Resolves with the reason, a ConnectionError or an AccessError, once the connection is gone. Never rejects. */
 	readonly closed: Promise<Error>;
 
 	private readonly ws: WebSocket;
 	private readonly pending = new Map<number, PendingRequest>();
 	private readonly subscriptions = new Map<number, EventHandler>();
 	private readonly readyTimer: NodeJS.Timeout;
+	private settleTimer?: NodeJS.Timeout;
 	private pingTimer?: NodeJS.Timeout;
 	private nextId = 1;
 	private failure?: Error;
@@ -77,11 +88,11 @@ export class SocketConnection {
 		this.ws.on('unexpected-response', (_request, { statusCode }) => {
 			const message = `Home Assistant WebSocket upgrade failed (HTTP ${statusCode})`;
 			if (statusCode && statusCode >= 300 && statusCode < 400) {
-				this.fail(new AuthenticationError(`${message}. Redirects are disabled. Configure the final WebSocket host and protocol.`));
+				this.fail(new AccessError(`${message}. Redirects are disabled. Configure the final WebSocket host and protocol.`));
 				return;
 			}
 			this.fail(statusCode === 401 || statusCode === 403
-				? new AuthenticationError(message)
+				? new AccessError(message)
 				: new ConnectionError(message));
 		});
 
@@ -103,6 +114,7 @@ export class SocketConnection {
 			const id = this.send(type, params);
 			const timer = setTimeout(() => {
 				this.pending.delete(id);
+				this.subscriptions.delete(id);
 				reject(
 					new ConnectionError(`Home Assistant did not answer "${type}" within ${timeout / 1000} s`),
 				);
@@ -130,9 +142,15 @@ export class SocketConnection {
 		return id;
 	}
 
-	/** Drops the connection because of an error. */
+	/**
+	 * Drops the connection because of an error. This decides how a connection ended: refused access is an
+	 * AccessError, and anything else, whatever went wrong, is a ConnectionError.
+	 */
 	fail(error: Error): void {
-		this.failure ??= error;
+		this.failure ??=
+			error instanceof ConnectionError || error instanceof AccessError
+				? error
+				: new ConnectionError(error?.message ?? String(error));
 		this.ws.terminate();
 	}
 
@@ -152,6 +170,7 @@ export class SocketConnection {
 			this.failure ??
 			new ConnectionError(`The connection to Home Assistant was lost (code ${code})`);
 		clearTimeout(this.readyTimer);
+		clearTimeout(this.settleTimer);
 		clearInterval(this.pingTimer);
 		this.subscriptions.clear();
 		for (const { reject, timer } of this.pending.values()) {
@@ -187,7 +206,7 @@ export class SocketConnection {
 				);
 				break;
 			case 'auth_invalid':
-				this.fail(new AuthenticationError(`Home Assistant rejected the API key: ${message.message}`));
+				this.fail(new AccessError(`Home Assistant rejected the API key: ${message.message}`));
 				break;
 			case 'event':
 				if (message.event !== null && typeof message.event === 'object') {
@@ -220,7 +239,7 @@ export class SocketConnection {
 		if (message.success === false) {
 			this.subscriptions.delete(message.id);
 			const { code, message: text } = message.error ?? {};
-			request.reject(Object.assign(new Error(text ?? 'Unknown Home Assistant error'), { code }));
+			request.reject(new CommandError(text ?? 'Unknown Home Assistant error', code));
 		} else {
 			request.resolve(message.result);
 		}
@@ -240,7 +259,9 @@ export class SocketConnection {
 		});
 		// Home Assistant has started in time. The wait that follows must not count against the limit.
 		clearTimeout(this.readyTimer);
-		await new Promise((resolve) => setTimeout(resolve, timing.settle));
+		await new Promise<void>((resolve) => {
+			this.settleTimer = setTimeout(resolve, timing.settle);
+		});
 	}
 
 	private async isRunning(): Promise<boolean> {

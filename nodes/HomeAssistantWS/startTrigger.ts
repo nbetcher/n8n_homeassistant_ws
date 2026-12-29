@@ -29,6 +29,7 @@ export async function startTrigger(
 		assistant.close();
 	};
 
+	// A subscription that fails for any reason but a lost connection cannot be fixed by retrying: report it.
 	const reportIfActive = (error: Error) => {
 		if (active && !(error instanceof ConnectionError)) {
 			stop();
@@ -49,6 +50,7 @@ export async function startTrigger(
 	assistant.on('rejected', reportIfActive);
 
 	try {
+		// Relies on HomeAssistant registering its own reaction to the connection before this one: 'connected' has fired, and subscribed is set, by the time this resumes.
 		await assistant.waitForConnection();
 		await subscribed;
 	} catch (error) {

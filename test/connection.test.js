@@ -7,6 +7,7 @@ const { WebSocketServer } = require('ws');
 
 const NODES = '../dist/nodes/HomeAssistantWS/';
 const { timing } = require(NODES + 'SocketConnection');
+const { SocketConnection } = require(NODES + 'SocketConnection');
 const { HomeAssistantWs } = require(NODES + 'HomeAssistantWs.node');
 const { HomeAssistantWsGeneric } = require(NODES + 'HomeAssistantWsGeneric.node');
 const { HomeAssistantWsTrigger } = require(NODES + 'HomeAssistantWsTrigger.node');
@@ -702,6 +703,14 @@ describe('review: triggers', { concurrency: true }, () => {
 		});
 		assert.deepStrictEqual(ha.received.subscribe_events, { event_type: 'state_changed' });
 	});
+
+	scenario('keep trying when Home Assistant refuses a command while connecting', async (ha, start) => {
+		ha.refuse.add('get_config');
+		const run = await start();
+		assert.deepStrictEqual(run.errors, []);
+		ha.refuse.delete('get_config');
+		await assertReceivesEventsOnce(ha, run);
+	});
 });
 
 describe('review: timing', () => {
@@ -722,6 +731,26 @@ describe('review: timing', () => {
 		}
 		await assertReceivesEventsOnce(ha, run);
 		assert.strictEqual(ha.connections, 2);
+	});
+
+	scenario('drop the handler of a subscription that timed out', async (ha) => {
+		const pingInterval = timing.pingInterval;
+		timing.pingInterval = 60000;
+		const connection = new SocketConnection(`ws://127.0.0.1:${ha.port}/api/websocket`, 'token', logger);
+		try {
+			await connection.ready;
+			ha.latency = timing.subscribe + 300;
+			let events = 0;
+			await assert.rejects(connection.subscribe('subscribe_events', { event_type: 'late' }, () => events++), /did not answer/);
+			await sleep(400); // the late confirmation has arrived by now
+			ha.latency = 0;
+			ha.fire('late');
+			await sleep(100);
+			assert.strictEqual(events, 0);
+		} finally {
+			timing.pingInterval = pingInterval;
+			connection.close();
+		}
 	});
 });
 
@@ -748,7 +777,7 @@ describe('review: actions', { concurrency: true }, () => {
 		const calls = [serviceCall({ entity_id: 'light.broken' }), serviceCall({ entity_id: 'light.bulb' })];
 		const output = await execute(ha, calls, HomeAssistantWs, { continueOnFail: () => true });
 		assert.deepStrictEqual(output, [[
-			{ json: { error: 'Refused' }, pairedItem: { item: 0 } },
+			{ json: { error: 'Refused', code: 'no' }, pairedItem: { item: 0 } },
 			{ json: { context: { id: 'done' } }, pairedItem: { item: 1 } },
 		]]);
 		await assert.rejects(execute(ha, calls.reverse()), (error) => {
@@ -760,7 +789,7 @@ describe('review: actions', { concurrency: true }, () => {
 		const generic = [{ type: 'call_service', hasParameters: true, specifyBody: 'json', jsonBody: { service_data: { entity_id: 'light.broken' } } }, { type: 'echo' }];
 		const [items] = await execute(ha, generic, HomeAssistantWsGeneric, { continueOnFail: () => true });
 		assert.deepStrictEqual(items.map((item) => item.pairedItem.item), [0, 1]);
-		assert.deepStrictEqual(items[0].json, { error: 'Refused' });
+		assert.deepStrictEqual(items[0].json, { error: 'Refused', code: 'no' });
 	});
 
 	scenario('pass a result with a json key through unchanged', async (ha) => {

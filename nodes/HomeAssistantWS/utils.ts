@@ -1,4 +1,5 @@
 import { deepCopy, IDataObject, IExecuteFunctions, INodeExecutionData, NodeApiError, NodeOperationError } from "n8n-workflow";
+import { CommandError } from "./SocketConnection";
 
 /** Both action nodes have one output. Keep each result linked to its source input. */
 export function mapResults(t: IExecuteFunctions, items: unknown[], results: IDataObject[][]): INodeExecutionData[][] {
@@ -16,7 +17,7 @@ export function mapResults(t: IExecuteFunctions, items: unknown[], results: IDat
  * Runs an operation once per input item and collects the results in input order.
  *
  * A failure names its item. When the node is set to continue on failure, the item gets the error
- * message as its result and the remaining items still run.
+ * message, and the code if Home Assistant sent one, as its result and the remaining items still run.
  */
 export async function forEachItem(
 	t: IExecuteFunctions,
@@ -31,18 +32,24 @@ export async function forEachItem(
 			if (!t.continueOnFail()) {
 				throw itemError(t, error, i);
 			}
-			results.push([{ error: error?.message ?? String(error) }]);
+			const code = commandErrorCode(error);
+			results.push([{ error: error?.message ?? String(error), ...(code ? { code } : {}) }]);
 		}
 	}
 	return results;
+}
+
+/** Home Assistant sends a code with its errors, such as not_found or unknown_command. */
+function commandErrorCode(error: unknown): string | undefined {
+	return error instanceof CommandError ? error.code : undefined;
 }
 
 function itemError(t: IExecuteFunctions, error: any, itemIndex: number): Error {
 	if (error instanceof NodeOperationError || error instanceof NodeApiError) {
 		return error;
 	}
-	// Home Assistant sends a code with its errors, such as not_found or unknown_command.
-	const description = error?.code ? `Home Assistant error code: ${error.code}` : undefined;
+	const code = commandErrorCode(error);
+	const description = code ? `Home Assistant error code: ${code}` : undefined;
 	const nodeError = new NodeOperationError(t.getNode(), error, { itemIndex, description });
 	// n8n replaces messages it recognises, such as a refused connection, with a general one.
 	if (!description && error?.message && nodeError.message !== error.message) {

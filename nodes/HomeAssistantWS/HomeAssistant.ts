@@ -8,7 +8,7 @@ import { Device } from "./model/Device";
 import { effectiveAreaId, Entity, toEntity } from "./model/Entity";
 import { State } from "./model/State";
 import { Trigger, triggerId } from "./model/Trigger";
-import { AuthenticationError, ConfigurationError, SocketConnection } from "./SocketConnection";
+import { AccessError, ConfigurationError, SocketConnection } from "./SocketConnection";
 
 
 import { ServiceAction } from "./model/ServiceAction";
@@ -86,8 +86,8 @@ export function websocketUrl(protocol: unknown, host: unknown): string {
 /**
  * A client for Home Assistant.
  *
- * Emits 'connected' whenever a connection is ready, including the first one, and 'rejected' when Home
- * Assistant does not accept the API key, which ends the attempts to reconnect.
+ * Emits 'connected' whenever a connection is ready, including the first one, and 'rejected' when access
+ * is refused: a rejected API key, HTTP 401 or 403, or a redirect. That ends the attempts to reconnect.
  */
 export class HomeAssistant extends EventEmitter {
 
@@ -153,7 +153,8 @@ export class HomeAssistant extends EventEmitter {
 		if (this.stopped || !this.settings.reconnect) {
 			return;
 		}
-		if (reason instanceof AuthenticationError) {
+		// A connection ends for one of two reasons (see SocketConnection.fail): refused access stops, everything else is retried.
+		if (reason instanceof AccessError) {
 			// Repeating this could make Home Assistant ban our address
 			this.stopped = true;
 			this.logger.error(reason.message);
