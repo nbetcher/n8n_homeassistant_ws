@@ -18,12 +18,12 @@ module.exports = {
 		extraFileExtensions: ['.json'],
 	},
 
-	// Only the tests are JavaScript that is linted. Tool configuration and the build output are not.
+	// Only the tests and scripts are JavaScript that is linted. Tool configuration and the build output are not.
 	ignorePatterns: ['/*.js', '**/node_modules/**', '**/dist/**'],
 
 	overrides: [
 		{
-			files: ['test/**/*.js', 'test-support/**/*.js'],
+			files: ['test/**/*.js', 'test-support/**/*.js', 'scripts/**/*.js'],
 			parser: 'espree',
 			parserOptions: { ecmaVersion: 2024, sourceType: 'script' },
 			env: { browser: false, node: true, es2024: true },

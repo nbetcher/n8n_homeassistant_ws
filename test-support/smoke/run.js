@@ -18,6 +18,7 @@ const { promisify } = require('node:util');
 const { BUTTON, TEMPERATURE, startFakeHouse } = require('../fakeHouse');
 
 const ROOT = path.join(__dirname, '..', '..');
+const MIGRATE = path.join(ROOT, 'scripts', 'migrate-workflows.js');
 const PACKAGE = 'n8n-nodes-ha-websockets';
 const N8N = 'http://127.0.0.1:5678';
 const HOUSE_PORT = 18123;
@@ -90,6 +91,11 @@ class LocalN8n {
 		return run(this.binary, args, { env: this.env });
 	}
 
+	/** Imports a workflow file of this machine. */
+	importWorkflow(file) {
+		return this.cli('import:workflow', `--input=${file}`);
+	}
+
 	start() {
 		const log = fs.openSync(this.log, 'a');
 		this.server = spawn(this.binary, ['start'], {
@@ -155,6 +161,13 @@ class DockerN8n {
 
 	cli(...args) {
 		return run('docker', ['exec', this.container, 'n8n', ...args]);
+	}
+
+	/** Imports a workflow file of this machine. */
+	async importWorkflow(file) {
+		const inside = `/tmp/${path.basename(file)}`;
+		await run('docker', ['cp', file, `${this.container}:${inside}`]);
+		return this.cli('import:workflow', `--input=${inside}`);
 	}
 
 	start() {
@@ -328,6 +341,28 @@ async function main() {
 		);
 		assert.deepStrictEqual([...new Set(pairedWith)], [0, 1]);
 		step('the action workflow ran, and the fake house got lists as lists');
+
+		// A workflow as the upstream package saved it runs once the migration script has changed it.
+		const upstream = JSON.parse(fs.readFileSync(path.join(__dirname, 'actions.json'), 'utf8'));
+		upstream[0].id = 'smoke-migrated';
+		upstream[0].name = 'Smoke: saved with the upstream package';
+		const saved = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'smoke-migrate-')), 'saved.json');
+		fs.writeFileSync(
+			saved,
+			JSON.stringify(upstream).replaceAll(`${PACKAGE}.`, 'n8n-nodes-homeassistantws.'),
+		);
+		execFileSync(process.execPath, [MIGRATE, saved, '--write']);
+		await n8n.importWorkflow(saved);
+		const calls = () => received.filter((command) => command.type === 'call_service').length;
+		const before = calls();
+		const migrated = executionIn(await n8n.cli('execute', '--id=smoke-migrated', '--rawOutput'));
+		assert.ok(
+			!migrated.data.resultData.error,
+			`The migrated workflow failed: ${JSON.stringify(migrated.data.resultData.error)}`,
+		);
+		assert.strictEqual(calls(), before + 1);
+		fs.rmSync(path.dirname(saved), { recursive: true, force: true });
+		step('a workflow saved with the upstream package ran after the migration script changed it');
 
 		for (const id of TRIGGER_WORKFLOWS) {
 			try {

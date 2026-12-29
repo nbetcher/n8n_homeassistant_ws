@@ -23,6 +23,25 @@ This package is not verified by n8n. n8n's documentation lists `N8N_UNVERIFIED_P
 
 n8n identifies a node by the name of its package. Workflows built with the nodes of the upstream package do not pick up the nodes of this one: add the nodes from this package and copy the settings over. Credentials can be reused.
 
+## Coming from n8n-nodes-homeassistantws
+
+This package is a fork of [n8n-nodes-homeassistantws](https://github.com/Simiil/n8n_homeassistant_ws). n8n stores every node of a workflow under the name of its package, so workflows saved with that package do not find their nodes in this one: they fail with "Unrecognized node type". The nodes, their settings and the credential are otherwise the same, so only that name has to change. `scripts/migrate-workflows.js` in the repository does it on exported workflows. It needs Node.js 18 or later and nothing else.
+
+1. Export your workflows: `n8n export:workflow --backup --output=ha-migration/`. Keep a second copy of that folder as your backup.
+2. In n8n, uninstall `n8n-nodes-homeassistantws` and install this package. Both define the same credential type, so do not keep both. Saved credentials are of that type and need no change.
+3. See what would change, then change it:
+
+   ```
+   node migrate-workflows.js ha-migration/
+   node migrate-workflows.js ha-migration/ --write
+   ```
+
+   A copy of every changed file is kept beside it, with `.bak` added.
+4. Import the result: `n8n import:workflow --separate --input=ha-migration/ --activeState=fromJson`. A workflow with the same ID is replaced. Without `--activeState=fromJson`, n8n deactivates what it imports.
+5. Restart n8n, so that the triggers of active workflows start.
+
+With n8n in Docker, run the `n8n` commands inside the container, and the script wherever the exported folder is. [Version history](#version-history) lists what behaves differently from the original package.
+
 ## Comparison to the core Home Assistant nodes
 
 n8n comes with built-in Home Assistant nodes that use the REST API. This community node uses the WebSocket API, which provides significant advantages:
