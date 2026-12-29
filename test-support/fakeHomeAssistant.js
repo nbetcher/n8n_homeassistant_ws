@@ -1,5 +1,10 @@
 // Shared by the test files: a fake Home Assistant WebSocket server and small helpers.
 const assert = require('node:assert');
+const { execFileSync } = require('node:child_process');
+const fs = require('node:fs');
+const https = require('node:https');
+const os = require('node:os');
+const path = require('node:path');
 const { setTimeout: sleep } = require('node:timers/promises');
 const { WebSocketServer } = require('ws');
 
@@ -16,8 +21,8 @@ async function eventually(condition, message, timeout = 8000) {
 }
 
 class FakeHomeAssistant {
-	static async start() {
-		const ha = new FakeHomeAssistant();
+	static async start(settings = {}) {
+		const ha = Object.assign(new FakeHomeAssistant(), settings);
 		await ha.up();
 		return ha;
 	}
@@ -51,10 +56,14 @@ class FakeHomeAssistant {
 	latency = 0;
 	port = 0;
 
+	/** A key and certificate make the server speak TLS, as Home Assistant does behind HTTPS. */
+	tls = undefined;
+
 	async up() {
+		// With TLS the WebSocket server sits on an HTTPS server, which is the one that listens.
+		this.https = this.tls && https.createServer(this.tls).listen(this.port, '127.0.0.1');
 		this.server = new WebSocketServer({
-			port: this.port,
-			host: '127.0.0.1',
+			...(this.https ? { server: this.https } : { port: this.port, host: '127.0.0.1' }),
 			verifyClient: (_info, done) => {
 				this.attempts++;
 				if (this.redirect) return done(false, 302, 'Found', { Location: this.redirect });
@@ -69,6 +78,10 @@ class FakeHomeAssistant {
 	async down() {
 		this.dropClients();
 		await new Promise((resolve) => this.server.close(resolve));
+		if (this.https) {
+			this.https.closeAllConnections();
+			await new Promise((resolve) => this.https.close(resolve));
+		}
 	}
 
 	dropClients() {
@@ -140,7 +153,7 @@ class FakeHomeAssistant {
 	}
 
 	credentials = async () => ({
-		protocol: 'ws',
+		protocol: this.tls ? 'wss' : 'ws',
 		host: `127.0.0.1:${this.port}`,
 		apiKey: 'token',
 		reconnectDelay: 1,
@@ -148,4 +161,25 @@ class FakeHomeAssistant {
 	});
 }
 
-module.exports = { BUTTON_JSON, FakeHomeAssistant, eventually, logger };
+/** A key and a certificate that no certificate authority has signed, for 127.0.0.1. Made once per process. */
+let selfSigned;
+function selfSignedCertificate() {
+	if (!selfSigned) {
+		const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'fake-ha-tls-'));
+		const key = path.join(folder, 'key.pem');
+		const cert = path.join(folder, 'cert.pem');
+		execFileSync(
+			'openssl',
+			[
+				...['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '2'],
+				...['-keyout', key, '-out', cert],
+				...['-subj', '/CN=127.0.0.1', '-addext', 'subjectAltName=IP:127.0.0.1'],
+			],
+			{ stdio: 'ignore' },
+		);
+		selfSigned = { key: fs.readFileSync(key), cert: fs.readFileSync(cert) };
+	}
+	return selfSigned;
+}
+
+module.exports = { BUTTON_JSON, FakeHomeAssistant, eventually, logger, selfSignedCertificate };

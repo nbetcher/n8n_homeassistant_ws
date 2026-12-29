@@ -30,6 +30,8 @@ export interface HomeAssistantSettings {
 	protocol?: string;
 	host: string;
 	apiKey: string;
+	/** Whether to accept a certificate that cannot be verified, such as a self-signed one. */
+	allowUnauthorizedCerts?: boolean;
 	/** Whether a lost connection is restored. */
 	reconnect: boolean;
 	/** Seconds between attempts to reconnect. */
@@ -162,7 +164,9 @@ export class HomeAssistant extends EventEmitter {
 	}
 
 	private connect(): SocketConnection {
-		const connection = new SocketConnection(this.url, this.accessToken, this.logger);
+		const connection = new SocketConnection(this.url, this.accessToken, this.logger, {
+			allowUnauthorizedCerts: this.settings.allowUnauthorizedCerts,
+		});
 		connection.ready.then(
 			() => this.onConnected(),
 			() => {},

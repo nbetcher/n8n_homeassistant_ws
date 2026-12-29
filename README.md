@@ -130,6 +130,7 @@ See the [Home Assistant credential guide](https://docs.n8n.io/integrations/built
 **Trigger Fired** needs the token of a user with administrator rights: Home Assistant lets only administrators subscribe to device triggers. Blanks and line breaks around a pasted key are ignored.
 
 - **Protocol**: `ws` for a plain connection, which is what Home Assistant offers on port 8123, or `wss` when it is reached over HTTPS, for example through a reverse proxy.
+- **Ignore SSL Issues**: only with `wss`. Accepts a certificate that cannot be verified, such as a self-signed one or one from a private certificate authority. Leave it off unless you need it: with it on, the connection is encrypted but not proven to reach your Home Assistant.
 - **Host**: host name and port, such as `homeassistant.local:8123`. Do not include `http://`, a user name, a password or a query. A path is only needed behind a reverse proxy that serves Home Assistant under one. A host that cannot be used is reported as an error and not retried.
 
 Configure the final WebSocket host and protocol directly. The nodes refuse redirects to keep your API key on the configured server. If a proxy returns HTTP 401 or 403, triggers report the access failure to n8n and stop reconnecting. Triggers also stop and report when Home Assistant refuses the subscription, or when a selected device trigger is missing at the time they connect or reconnect.
@@ -181,6 +182,7 @@ Tested with Node 24 and the n8n-workflow version in `package-lock.json`, and loa
   * A logbook time that does not exist, such as February 30, is refused by Home Assistant. Before, it was moved to another date.
   * Entity lists offer entities that have no registry entry. Lists accept a value that is not in them.
   * Waiting for Home Assistant to finish starting works with the token of a user who is not an administrator.
+  * The credential can accept a certificate that cannot be verified (Ignore SSL Issues), and the error about such a certificate says so.
 * 1.0.6: Secure WebSockets (`wss`)
 * 1.0.0: Initial Release
 

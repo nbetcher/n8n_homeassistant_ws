@@ -134,6 +134,16 @@ describe('node descriptions', () => {
 		assert.strictEqual(field('requestTimeout'), DEFAULT_REQUEST_TIMEOUT_SECONDS);
 	});
 
+	it('the credential offers to ignore SSL issues, for wss only and off by default', () => {
+		const { HomeAssistantWsApi } = require('../dist/credentials/HomeAssistantWsApi.credentials');
+		const field = new HomeAssistantWsApi().properties.find(
+			(property) => property.name === 'allowUnauthorizedCerts',
+		);
+		assert.strictEqual(field.type, 'boolean');
+		assert.strictEqual(field.default, false);
+		assert.deepStrictEqual(field.displayOptions, { show: { protocol: ['wss'] } });
+	});
+
 	it('every editor method a parameter names is registered, and no other', () => {
 		const nodes = [
 			'HomeAssistantWs',

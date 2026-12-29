@@ -3,7 +3,11 @@
 const assert = require('node:assert');
 const { describe, it } = require('node:test');
 
-const { FakeHomeAssistant, eventually } = require('../test-support/fakeHomeAssistant');
+const {
+	FakeHomeAssistant,
+	eventually,
+	selfSignedCertificate,
+} = require('../test-support/fakeHomeAssistant');
 const { callEditorMethod, executeNode, startTriggerNode } = require('../test-support/n8n');
 
 const NODES = '../dist/nodes/HomeAssistantWS/';
@@ -12,9 +16,9 @@ const { HomeAssistantWsTrigger } = require(NODES + 'HomeAssistantWsTrigger.node'
 const { HomeAssistantWsGenericTrigger } = require(NODES + 'HomeAssistantWsGenericTrigger.node');
 const { triggerId } = require(NODES + 'model/Trigger');
 
-function inN8n(name, test) {
+function inN8n(name, test, settings) {
 	it(name, { timeout: 20000 }, async () => {
-		const ha = await FakeHomeAssistant.start();
+		const ha = await FakeHomeAssistant.start(settings);
 		try {
 			await test(ha);
 		} finally {
@@ -640,4 +644,36 @@ describe('in n8n: review of the first batch', { concurrency: true }, () => {
 			await run.stop();
 		}
 	});
+});
+
+describe('in n8n: a certificate that cannot be verified', { concurrency: true }, () => {
+	const listAreas = { resource: 'area', operation: 'list' };
+	const behindHttps = { tls: selfSignedCertificate() };
+
+	inN8n(
+		'is refused, and the error says which setting accepts it',
+		async (ha) => {
+			await assert.rejects(executeNode(HomeAssistantWs, listAreas, { ha }), (error) => {
+				assert.match(`${error.message} ${error.description}`, /certificate.*Ignore SSL Issues/s);
+				return true;
+			});
+			assert.strictEqual(ha.connections, 0);
+		},
+		behindHttps,
+	);
+
+	inN8n(
+		'is accepted when the credential says to ignore SSL issues',
+		async (ha) => {
+			const credentials = async () => ({
+				...(await ha.credentials()),
+				allowUnauthorizedCerts: true,
+			});
+
+			await executeNode(HomeAssistantWs, listAreas, { ha, credentials });
+
+			assert.strictEqual(ha.counts['config/area_registry/list'], 1);
+		},
+		behindHttps,
+	);
 });

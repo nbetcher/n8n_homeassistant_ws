@@ -25,6 +25,19 @@ export class HomeAssistantWsApi implements ICredentialType {
 				'Use wss when Home Assistant is reached over HTTPS, for example through a reverse proxy',
 		},
 		{
+			displayName: 'Ignore SSL Issues (Insecure)',
+			name: 'allowUnauthorizedCerts',
+			type: 'boolean',
+			displayOptions: {
+				show: {
+					protocol: ['wss'],
+				},
+			},
+			default: false,
+			description:
+				'Whether to connect even if the certificate of Home Assistant cannot be verified, as with a self-signed one. The connection is then encrypted, but not proven to reach your Home Assistant.',
+		},
+		{
 			displayName: 'Host',
 			name: 'host',
 			type: 'string',

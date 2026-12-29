@@ -37,6 +37,7 @@ export function createClient(
 			protocol: text(credentials.protocol),
 			host: text(credentials.host),
 			apiKey: text(credentials.apiKey),
+			allowUnauthorizedCerts: credentials.allowUnauthorizedCerts === true,
 			reconnect: mode === 'reconnecting',
 			reconnectDelaySeconds: seconds(credentials.reconnectDelay),
 			requestTimeoutSeconds: seconds(credentials.requestTimeout),

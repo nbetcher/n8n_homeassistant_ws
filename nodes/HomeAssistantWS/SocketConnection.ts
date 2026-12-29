@@ -20,6 +20,18 @@ export class CommandError extends Error {
 /** A setting is wrong. Trying again cannot work until it is corrected. */
 export class ConfigurationError extends Error {}
 
+/** The codes Node.js gives a TLS connection it refuses because of the certificate of the server. */
+const CERTIFICATE_PROBLEMS = new Set([
+	'CERT_HAS_EXPIRED',
+	'CERT_NOT_YET_VALID',
+	'DEPTH_ZERO_SELF_SIGNED_CERT',
+	'ERR_TLS_CERT_ALTNAME_INVALID',
+	'SELF_SIGNED_CERT_IN_CHAIN',
+	'UNABLE_TO_GET_ISSUER_CERT',
+	'UNABLE_TO_GET_ISSUER_CERT_LOCALLY',
+	'UNABLE_TO_VERIFY_LEAF_SIGNATURE',
+]);
+
 type EventHandler = (event: any) => void;
 
 interface PendingRequest {
@@ -69,10 +81,15 @@ export class SocketConnection {
 		url: string,
 		private readonly accessToken: string,
 		private readonly logger: Logger,
+		options: { allowUnauthorizedCerts?: boolean } = {},
 	) {
 		this.logger.debug(`connection to ${url}`);
 		// The API key is sent in a message, so redirect header stripping cannot protect it.
-		this.ws = new WebSocket(url, { followRedirects: false, handshakeTimeout: timing.handshake });
+		this.ws = new WebSocket(url, {
+			followRedirects: false,
+			handshakeTimeout: timing.handshake,
+			rejectUnauthorized: options.allowUnauthorizedCerts !== true,
+		});
 
 		this.closed = new Promise((resolve) => {
 			this.ws.on('close', (code: number, reason: Buffer) => {
@@ -106,9 +123,11 @@ export class SocketConnection {
 		});
 
 		// 'close' always follows 'error'.
-		this.ws.on('error', (error: Error) => {
+		this.ws.on('error', (error: Error & { code?: string }) => {
 			this.failure ??= new ConnectionError(
-				`The connection to Home Assistant failed: ${error.message}`,
+				CERTIFICATE_PROBLEMS.has(error.code ?? '')
+					? `The certificate of Home Assistant was not accepted: ${error.message}. To connect anyway, turn on Ignore SSL Issues in the credential.`
+					: `The connection to Home Assistant failed: ${error.message}`,
 			);
 		});
 		this.ws.on('message', (data) => this.onMessage(data.toString()));
