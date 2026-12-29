@@ -104,7 +104,7 @@ export async function executeLogbookOperation(t: IExecuteFunctions, assistant: H
 
 	switch (operation) {
 		case 'read':
-			return mapResults(t, items, await forEachItem(t, items, (i) => {
+			return mapResults(t, items, await forEachItem(t, items, async (i) => {
 				const timeZone = t.getTimezone();
 				const startTime = withTimeZone(t.getNodeParameter("startTime", i), timeZone);
 				if (!startTime) {
@@ -115,7 +115,7 @@ export async function executeLogbookOperation(t: IExecuteFunctions, assistant: H
 				const entityIds = t.getNodeParameter("additionalFields.entityIds", i, null);
 				const contextId = t.getNodeParameter("additionalFields.contextId", i, null);
 
-				return assistant.get_logbook(startTime, endTime, deviceIds, entityIds, contextId)
+				return await assistant.get_logbook({ startTime, endTime, deviceIds, entityIds, contextId }) as IDataObject[];
 			}));
 		default:
 			throw new NodeOperationError(t.getNode(), `Unknown operation: ${operation}`);

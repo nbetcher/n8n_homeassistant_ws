@@ -33,6 +33,22 @@ export interface HomeAssistantSettings {
 	requestTimeoutSeconds?: unknown;
 }
 
+export interface LogbookQuery {
+	startTime: unknown;
+	endTime?: unknown;
+	deviceIds?: unknown;
+	entityIds?: unknown;
+	contextId?: unknown;
+}
+
+export interface ServiceCall {
+	domain: string;
+	service: string;
+	serviceData: object;
+	/** Whether to ask for the response of the service. Left out of the command when undefined. */
+	returnResponse?: boolean;
+}
+
 /** Node.js runs a timer with a longer delay after 1 ms instead. */
 const MAX_TIMER_DELAY = 2 ** 31 - 1;
 
@@ -164,13 +180,7 @@ export class HomeAssistant extends EventEmitter {
 		}, delay);
 	}
 
-	get_logbook(
-		startTime: any,
-		endTime: any,
-		deviceIds: any,
-		entityIds: any,
-		contextId: any
-	) {
+	get_logbook({ startTime, endTime, deviceIds, entityIds, contextId }: LogbookQuery): Promise<unknown[]> {
 
 		const params: any = {
 			start_time: startTime
@@ -193,7 +203,7 @@ export class HomeAssistant extends EventEmitter {
 		}
 
 		return this.send_with_single_response('logbook/get_events', (data: any) => {
-			return Promise.resolve(asList<any>(data))
+			return Promise.resolve(asList<unknown>(data))
 		}, params)
 	}
 
@@ -290,7 +300,7 @@ export class HomeAssistant extends EventEmitter {
 		}, { device_id: deviceId })
 	}
 
-	subscribe_trigger_mapped(triggers: Trigger[], onEvent: (event: any) => void): Promise<void> {
+	private subscribe_trigger_mapped(triggers: Trigger[], onEvent: (event: any) => void): Promise<void> {
 		return this.subscribe_generic('subscribe_trigger', { trigger: triggers }, onEvent)
 	}
 
@@ -324,16 +334,18 @@ export class HomeAssistant extends EventEmitter {
 		return this.subscribe_generic("subscribe_events", { event_type: type }, onEvent)
 	}
 
-	call_service(domain: string, service: string, attributes: any, response: boolean): Promise<any> {
-
-		return this.send_with_single_response('call_service', (data: any) => {
-			return Promise.resolve(data)
-		}, {
+	call_service({ domain, service, serviceData, returnResponse }: ServiceCall): Promise<unknown> {
+		const params: any = {
 			domain: domain,
 			service: service,
-			service_data: attributes,
-			return_response: response
-		})
+			service_data: serviceData
+		}
+
+		if (returnResponse !== undefined) {
+			params.return_response = returnResponse
+		}
+
+		return this.sendCommand('call_service', params)
 	}
 
 	get_service_action(domain: string, service: string): Promise<ServiceAction | undefined> {
@@ -367,8 +379,9 @@ export class HomeAssistant extends EventEmitter {
 	}
 
 
-	send_with_response<T>(type: string, mapping: (data: any) => Promise<T>, params?: any): Promise<T> {
-		return this.send_with_single_response(type, mapping, params)
+	/** Sends any command and returns its result as Home Assistant sent it. */
+	sendCommand(type: string, params?: object): Promise<unknown> {
+		return this.send_with_single_response(type, (data: unknown) => Promise.resolve(data), params)
 	}
 
 	private async send_with_single_response<T>(type: string, mapping: (data: any) => Promise<T>, params?: any): Promise<T> {

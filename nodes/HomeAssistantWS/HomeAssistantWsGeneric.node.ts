@@ -59,8 +59,7 @@ export class HomeAssistantWsGeneric implements INodeType {
 			const results = await forEachItem(this, items, async (i) => {
 				const { type, params } = readGenericCommand(this, (name) => this.getNodeParameter(name, i, null), i);
 				if (this.getNodeParameter('response', i, true)) {
-					const result = await assistant.send_with_response(type, async (data) => data, params);
-					return resultItems(result);
+					return resultItems(await assistant.sendCommand(type, params));
 				}
 				await assistant.send_no_response(type, params);
 				return [];

@@ -172,12 +172,12 @@ export async function executeServiceActionOperation(t: IExecuteFunctions, assist
 				return await assistant.get_service_actions(serviceDomain) as any[];
 			}));
 		case 'execute':
-			return mapResults(t, items, await forEachItem(t, items, async (i) => [await executeServerAction(t, assistant, i)]));
+			return mapResults(t, items, await forEachItem(t, items, async (i) => [await executeServiceAction(t, assistant, i)]));
 		default:
 			throw new NodeOperationError(t.getNode(), `Unknown operation: ${operation}`);
 	}
 }
-async function executeServerAction(t: IExecuteFunctions, assistant: HomeAssistant, item: number): Promise<any> {
+async function executeServiceAction(t: IExecuteFunctions, assistant: HomeAssistant, item: number): Promise<IDataObject> {
 	const additionalFields = t.getNodeParameter('additionalFields', item, {});
 	const serviceDomain = (t.getNodeParameter("serviceDomainId", item, '', {extractValue: true}) as string)?.trim();
 	const serviceName = (t.getNodeParameter("serviceId", item, '', {extractValue: true}) as string)?.trim();
@@ -204,8 +204,8 @@ async function executeServerAction(t: IExecuteFunctions, assistant: HomeAssistan
 	}
 
 
-	const response = additionalFields.response as boolean;
+	const returnResponse = additionalFields.response as boolean | undefined;
 
-	return await assistant.call_service(serviceDomain, serviceName, serviceData, response);
+	return await assistant.call_service({ domain: serviceDomain, service: serviceName, serviceData, returnResponse }) as IDataObject;
 }
 

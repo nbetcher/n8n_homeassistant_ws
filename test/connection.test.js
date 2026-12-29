@@ -15,6 +15,7 @@ const { HomeAssistantWsGenericTrigger } = require(NODES + 'HomeAssistantWsGeneri
 const { credentialTest } = require(NODES + 'cred');
 const { triggerId } = require(NODES + 'model/Trigger');
 const { getMappingColumns } = require(NODES + 'serviceMapping');
+const editorMethods = require(NODES + 'loadOptions');
 
 Object.assign(timing, {
 	handshake: 1000,
@@ -238,9 +239,7 @@ function execute(ha, parameters, Node = HomeAssistantWs, context = {}) {
 
 /** What the editor calls to fill a dropdown. */
 function loadOptions(ha, method, parameters = {}, filter = undefined) {
-	const action = new HomeAssistantWs().methods;
-	const methods = { ...new HomeAssistantWsTrigger().methods.loadOptions, ...action.loadOptions, ...action.listSearch };
-	return methods[method].call({
+	return editorMethods[method].call({
 		getNodeParameter: (name, fallback) => parameters[name] ?? fallback,
 		getNode: () => ({ name: 'Editor', type: 'test', typeVersion: 1, parameters: {} }),
 		getCredentials: ha.credentials,
@@ -1148,5 +1147,26 @@ describe('fixes: operations', { concurrency: true }, () => {
 		const item = (area) => ({ resource: 'device', operation: 'list', 'additionalFields.areaId': area });
 		const [devices] = await execute(ha, [item('kitchen'), item('hall'), item(' ')]);
 		assert.deepStrictEqual(devices.map(({ json, pairedItem }) => [json.id, pairedItem.item]), [['a', 0], ['b', 1], ['a', 2], ['b', 2]]);
+	});
+
+	scenario('logbook and service calls reach Home Assistant unchanged', async (ha) => {
+		ha.results['logbook/get_events'] = [];
+		await execute(ha, [{
+			resource: 'logbook', operation: 'read', startTime: '2026-01-01T00:00:00Z',
+			'additionalFields.endTime': '2026-01-02T00:00:00Z', 'additionalFields.entityIds': ['light.a'],
+		}]);
+		assert.deepStrictEqual(ha.received['logbook/get_events'], {
+			start_time: '2026-01-01T00:00:00Z', end_time: '2026-01-02T00:00:00Z', entity_ids: ['light.a'],
+		});
+		await callService(ha);
+		assert.deepStrictEqual(ha.received.call_service, { domain: 'lock', service: 'unlock', service_data: { entity_id: 'lock.door' } });
+		const withOption = (response) => execute(ha, [{
+			resource: 'serviceAction', operation: 'execute', serviceDomainId: 'lock', serviceId: 'unlock',
+			serviceAttributeFields: { value: {} }, additionalFields: { response },
+		}]);
+		await withOption(false);
+		assert.strictEqual(ha.received.call_service.return_response, false);
+		await withOption(true);
+		assert.strictEqual(ha.received.call_service.return_response, true);
 	});
 });

@@ -172,14 +172,6 @@ export async function load_trigger_options(
 }
 
 
-export async function search_trigger_options(
-	this: ILoadOptionsFunctions,
-	filter?: string,
-): Promise<INodeListSearchResult> {
-	return await map_options_to_search.call(this, load_trigger_options, filter)
-}
-
-
 export async function load_area_options(
 	this: ILoadOptionsFunctions,
 ): Promise<INodePropertyOptions[]> {

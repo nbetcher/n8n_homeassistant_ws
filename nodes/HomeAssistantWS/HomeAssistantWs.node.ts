@@ -9,7 +9,7 @@ import {
 } from 'n8n-workflow';
 import { MAIN } from './connectionTypes';
 import { withClient } from './client';
-import { load_area_options, load_device_options, load_entity_options, load_entity_type_options, load_service_domain_options, load_service_options, search_area_options, search_device_options, search_entity_options, search_entity_type_options, search_service_domain_options, search_service_options, search_trigger_options } from './loadOptions';
+import { load_device_options, load_entity_options, search_area_options, search_device_options, search_entity_options, search_entity_type_options, search_service_domain_options, search_service_options } from './loadOptions';
 import { areaFields, areaOperations, executeAreaOperation } from './operations/AreaOperations';
 import { categoryFields, categoryOperations, executeCategoryOperations } from './operations/CategoryOperations';
 import { deviceFields, deviceOperations, executeDeviceOperation } from './operations/DeviceOperations';
@@ -121,12 +121,8 @@ export class HomeAssistantWs implements INodeType {
 
 	methods = {
 		loadOptions: {
-			load_entity_type_options,
-			load_area_options,
 			load_entity_options,
 			load_device_options,
-			load_service_options,
-			load_service_domain_options,
 		},
 		listSearch: {
 			search_entity_type_options,
@@ -135,7 +131,6 @@ export class HomeAssistantWs implements INodeType {
 			search_device_options,
 			search_service_options,
 			search_service_domain_options,
-			search_trigger_options,
 		},
 		credentialTest,
 		resourceMapping: {

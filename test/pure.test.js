@@ -66,4 +66,27 @@ describe('node descriptions', () => {
 		assert.strictEqual(field('reconnectDelay'), DEFAULT_RECONNECT_DELAY_SECONDS);
 		assert.strictEqual(field('requestTimeout'), DEFAULT_REQUEST_TIMEOUT_SECONDS);
 	});
+
+	it('every editor method a parameter names is registered, and no other', () => {
+		const nodes = ['HomeAssistantWs', 'HomeAssistantWsTrigger', 'HomeAssistantWsGeneric', 'HomeAssistantWsGenericTrigger'];
+		const collect = (properties, found) => {
+			for (const property of properties ?? []) {
+				const options = property.typeOptions ?? {};
+				if (options.loadOptionsMethod) found.loadOptions.add(options.loadOptionsMethod);
+				if (options.searchListMethod) found.listSearch.add(options.searchListMethod);
+				if (options.resourceMapper?.resourceMapperMethod) found.resourceMapping.add(options.resourceMapper.resourceMapperMethod);
+				collect(property.options, found); // collections and fixed collections
+				collect(property.values, found);
+				collect(property.modes, found); // resource locators
+			}
+			return found;
+		};
+		for (const name of nodes) {
+			const node = new (require(`${NODES}${name}.node`)[name])();
+			const named = collect(node.description.properties, { loadOptions: new Set(), listSearch: new Set(), resourceMapping: new Set() });
+			for (const kind of Object.keys(named)) {
+				assert.deepStrictEqual(Object.keys(node.methods[kind] ?? {}).sort(), [...named[kind]].sort(), `${name} ${kind}`);
+			}
+		}
+	});
 });
