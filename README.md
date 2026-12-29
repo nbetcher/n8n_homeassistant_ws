@@ -119,7 +119,7 @@ Subscribe to any WebSocket event type not covered by the main trigger node.
 
 For both generic nodes, set the command in **Type**. Supply parameters as key-value pairs or a JSON object. The top-level keys `type` and `id` are reserved for the command and its request ID.
 
-Both action nodes are marked as usable as tools by an AI agent. Some n8n versions only offer community nodes as tools when `N8N_COMMUNITY_PACKAGES_ALLOW_TOOL_USAGE` is set to `true`. The generic node passes any command to Home Assistant with the full rights of the API key. Give an agent the Home Assistant WS node unless it needs more.
+Both action nodes are marked as usable as tools by an AI agent. Older n8n versions only offer community nodes as tools when `N8N_COMMUNITY_PACKAGES_ALLOW_TOOL_USAGE` is set to `true`. The generic node passes any command to Home Assistant with the full rights of the API key. Give an agent the Home Assistant WS node unless it needs more.
 
 ## Credentials
 
