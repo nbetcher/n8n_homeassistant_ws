@@ -46,7 +46,7 @@ async function runTrigger(
 		credentials = ha.credentials,
 	} = {},
 ) {
-	const run = { events: 0, errors: [] };
+	const run = { events: 0, errors: [], reads: 0 };
 	const parameters = {
 		resource,
 		entityId: 'sensor.reader',
@@ -59,7 +59,10 @@ async function runTrigger(
 		...params,
 	};
 	const { closeFunction } = await new Node().trigger.call({
-		getNodeParameter: (name) => parameters[name],
+		getNodeParameter: (name) => {
+			run.reads++;
+			return parameters[name];
+		},
 		getCredentials: credentials,
 		getMode: () => mode,
 		getNode: () => ({ name: 'Trigger', type: 'test', typeVersion: 1, parameters: {} }),
@@ -258,14 +261,13 @@ describe('triggers', { concurrency: true }, () => {
 		await assertReceivesEventsOnce(ha, run);
 	});
 
-	scenario('recover as soon as Home Assistant reports that it has started', async (ha, start) => {
+	scenario('recover as soon as Home Assistant has started', async (ha, start) => {
 		const run = await start();
 		ha.running = false;
 		ha.dropClients();
 		await eventually(() => ha.connections === 2, 'reconnect');
 		await sleep(300);
 		ha.running = true;
-		ha.fire('homeassistant_started');
 		await assertReceivesEventsOnce(ha, run);
 		assert.strictEqual(ha.connections, 2);
 	});
@@ -346,6 +348,23 @@ describe('triggers', { concurrency: true }, () => {
 		assert.strictEqual(ha.connections, 1);
 		assert.deepStrictEqual(run.errors, []);
 	});
+
+	for (const resource of ['state', 'trigger']) {
+		scenario(
+			`read the parameters of a ${resource} trigger once, not on every reconnect`,
+			async (ha, start) => {
+				// n8n evaluates expressions in an isolate that it holds only while the trigger starts.
+				const run = await start({ resource });
+				const reads = run.reads;
+				ha.dropClients();
+				await eventually(() => ha.connections === 2 && ha.clients.size === 1, 'reconnect');
+				await sleep(200);
+				assert.ok(reads > 0);
+				assert.strictEqual(run.reads, reads);
+				assert.deepStrictEqual(run.errors, []);
+			},
+		);
+	}
 
 	scenario('stay stopped when stopped between attempts', async (ha, start) => {
 		const run = await start();
@@ -761,7 +780,6 @@ describe('review: timing', () => {
 				timing.settle = 800;
 				await sleep(1500);
 				ha.running = true;
-				ha.fire('homeassistant_started');
 				await sleep(1000);
 			} finally {
 				timing.settle = settle;

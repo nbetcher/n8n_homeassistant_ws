@@ -43,6 +43,8 @@ class FakeHomeAssistant {
 	counts = {};
 	/** Refuses the commands this returns true for. */
 	refuseWhen = () => false;
+	/** The error a refused command is answered with. */
+	refusal = { code: 'no', message: 'Refused' };
 	/** Answers a command from its parameters. Returning undefined leaves it to the fixed results. */
 	answer = () => undefined;
 	/** Milliseconds to wait before answering. */
@@ -99,7 +101,7 @@ class FakeHomeAssistant {
 			}
 			if (type === 'ping') return reply({ type: 'pong' });
 			if (this.refuse.has(type) || this.refuseWhen(type, params)) {
-				return reply({ type: 'result', success: false, error: { code: 'no', message: 'Refused' } });
+				return reply({ type: 'result', success: false, error: this.refusal });
 			}
 			if (type === 'subscribe_events') client.subscriptions.push([params.event_type, id]);
 			if (type === 'subscribe_trigger') client.subscriptions.push(['trigger', id]);

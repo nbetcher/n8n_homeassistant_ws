@@ -92,3 +92,22 @@ export function resultItems(result: unknown): IDataObject[] {
 			: { result: value },
 	);
 }
+
+/**
+ * The fields of a resource mapper parameter, each converted by n8n to the type of its field.
+ *
+ * Asking for the path that ends in ".value" is what makes n8n convert and check them: read as a whole,
+ * a list typed into a list field arrives as text. n8n also converts blank text, to 0 or false. A field
+ * whose expression gave nothing is not a setting, so those fields are left out.
+ */
+export function mapperFields(read: (path: string) => unknown, parameter: string): IDataObject {
+	const converted = (read(`${parameter}.value`) ?? {}) as IDataObject;
+	const entered = ((read(parameter) as IDataObject | null | undefined)?.value ?? {}) as IDataObject;
+	return Object.fromEntries(
+		Object.entries(converted).filter(([field, value]) => {
+			const text = entered[field];
+			const blankTurnedIntoAValue = typeof text === 'string' && !text.trim() && value !== text;
+			return !blankTurnedIntoAValue;
+		}),
+	);
+}

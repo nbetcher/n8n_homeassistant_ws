@@ -6,8 +6,9 @@ import {
 	NodeOperationError,
 } from 'n8n-workflow';
 import { HomeAssistant } from '../HomeAssistant';
-import { TARGET_FIELDS } from '../serviceMapping';
-import { forEachItem, mapResults, once, ownCopy } from '../utils';
+import { ServiceAction } from '../model/ServiceAction';
+import { serviceFieldDefinitions, takesAnyStructure, TARGET_FIELDS } from '../serviceMapping';
+import { forEachItem, mapperFields, mapResults, once, ownCopy } from '../utils';
 
 function serviceDomain(settings: {
 	operation: string;
@@ -193,20 +194,38 @@ export async function executeServiceActionOperation(
 				}),
 			);
 		}
-		case 'execute':
+		case 'execute': {
+			const loadServices = once(() => assistant.get_service_actions());
 			return mapResults(
 				t,
 				items,
-				await forEachItem(t, items, async (i) => [await executeServiceAction(t, assistant, i)]),
+				await forEachItem(t, items, async (i) => [
+					await executeServiceAction(t, assistant, i, loadServices),
+				]),
 			);
+		}
 		default:
 			throw new NodeOperationError(t.getNode(), `Unknown operation: ${operation}`);
 	}
 }
+/** Text that is a JSON list or object, read as one. Anything else is undefined. */
+function structureIn(value: unknown): object | undefined {
+	if (typeof value !== 'string' || !/^\s*[[{]/.test(value)) {
+		return undefined;
+	}
+	try {
+		const parsed = JSON.parse(value);
+		return parsed !== null && typeof parsed === 'object' ? parsed : undefined;
+	} catch {
+		return undefined;
+	}
+}
+
 async function executeServiceAction(
 	t: IExecuteFunctions,
 	assistant: HomeAssistant,
 	item: number,
+	loadServices: () => Promise<ServiceAction[]>,
 ): Promise<IDataObject> {
 	const additionalFields = t.getNodeParameter('additionalFields', item, {});
 	const serviceDomain = (
@@ -221,13 +240,10 @@ async function executeServiceAction(
 	if (!serviceName) {
 		throw new NodeOperationError(t.getNode(), 'Service is required', { itemIndex: item });
 	}
-	// Asking for ".value" is what makes n8n convert and check each field against its type: without it
-	// a list typed into a list field arrives as text.
-	const serviceAttributeFields = t.getNodeParameter(
-		'serviceAttributeFields.value',
-		item,
-		{},
-	) as IDataObject;
+	const serviceAttributeFields = mapperFields(
+		(path) => t.getNodeParameter(path, item, {}),
+		'serviceAttributeFields',
+	);
 
 	const serviceData: IDataObject = {};
 	for (const [f, value] of Object.entries(serviceAttributeFields ?? {})) {
@@ -251,6 +267,23 @@ async function executeServiceAction(
 					.map((id) => id.trim())
 					.filter(Boolean)
 			: value;
+	}
+
+	// Fields that take any structure, such as hs_color, are offered as text so that an expression can
+	// supply a list, an object or an ID. A list or object typed into one is text until it is read here.
+	// Only the description of the service says which fields those are, so it is asked for only when
+	// a value looks like a list or an object.
+	const typed = Object.entries(serviceData).filter(([, value]) => structureIn(value));
+	if (typed.length > 0) {
+		const service = (await loadServices()).find(
+			(action) => action.domain === serviceDomain && action.id === serviceName,
+		);
+		const definitions = serviceFieldDefinitions(service?.fields);
+		for (const [f, value] of typed) {
+			if (takesAnyStructure(definitions[f])) {
+				serviceData[f] = structureIn(value) as IDataObject;
+			}
+		}
 	}
 
 	const returnResponse = additionalFields.response as boolean | undefined;

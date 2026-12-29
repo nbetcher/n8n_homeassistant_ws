@@ -402,22 +402,44 @@ export class HomeAssistant extends EventEmitter {
 		try {
 			await this.subscribe_trigger_mapped(configured, onEvent);
 		} catch (error) {
-			throw error instanceof CommandError ? await this.withSettingsHint(error, triggers) : error;
+			if (!(error instanceof CommandError)) {
+				throw error;
+			}
+			throw await this.withHint(
+				error,
+				triggers,
+				given.map(([name]) => name),
+			);
 		}
 	}
 
-	/** A refused trigger often lacks a setting it requires. Home Assistant's message does not say where to give it. */
-	private async withSettingsHint(error: CommandError, triggers: Trigger[]): Promise<Error> {
+	/** Says what to do about a refused device trigger, where Home Assistant's message does not. */
+	private async withHint(
+		error: CommandError,
+		triggers: Trigger[],
+		given: string[],
+	): Promise<Error> {
+		if (error.code === 'unauthorized') {
+			return new CommandError(
+				`${error.message}. Home Assistant lets only an administrator subscribe to device triggers. Use the API key of one.`,
+				error.code,
+			);
+		}
+		// A refused trigger often lacks a setting it requires, such as the threshold of a sensor trigger.
 		try {
-			const names = new Set<string>();
+			const open = new Set<string>();
 			for (const one of triggers) {
-				(await this.get_trigger_settings(one)).forEach((setting) => names.add(setting.name));
+				for (const { name } of await this.get_trigger_settings(one)) {
+					if (!given.includes(name)) {
+						open.add(name);
+					}
+				}
 			}
-			if (names.size === 0) {
+			if (open.size === 0) {
 				return error;
 			}
 			return new CommandError(
-				`${error.message}. A selected trigger takes settings (${[...names].join(', ')}). Set them under Trigger Settings.`,
+				`${error.message}. A selected trigger takes settings that are not set (${[...open].join(', ')}). Set them under Trigger Settings.`,
 				error.code,
 			);
 		} catch {

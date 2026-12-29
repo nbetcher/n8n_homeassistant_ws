@@ -39,6 +39,8 @@ export function settingType(
 			return { type: 'number' };
 		case 'boolean':
 			return { type: 'boolean' };
+		case 'multi_select':
+			return { type: 'array' };
 		case 'positive_time_period_dict':
 			// A duration, such as { "minutes": 5 }.
 			return { type: 'object' };

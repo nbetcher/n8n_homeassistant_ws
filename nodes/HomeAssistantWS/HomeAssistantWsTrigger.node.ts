@@ -9,6 +9,7 @@ import { MAIN } from './connectionTypes';
 import { load_device_options, load_entity_options, load_trigger_options } from './loadOptions';
 import { startTrigger } from './startTrigger';
 import { getTriggerSettingColumns } from './triggerSettings';
+import { mapperFields } from './utils';
 import { credentialTest } from './cred';
 
 export class HomeAssistantWsTrigger implements INodeType {
@@ -157,36 +158,32 @@ export class HomeAssistantWsTrigger implements INodeType {
 	};
 
 	async trigger(this: ITriggerFunctions): Promise<ITriggerResponse> {
-		return await startTrigger(this, async (assistant, onEvent) => {
-			const resource = this.getNodeParameter('resource', null, {});
+		// Read once, here, and not when subscribing: that happens again on every reconnect, when n8n
+		// no longer holds what it needs to evaluate an expression.
+		const resource = this.getNodeParameter('resource', null, {});
 
-			switch (resource) {
-				case 'state': {
-					const entityId = String(this.getNodeParameter('entityId', null, {}) ?? '').trim();
-					await assistant.subscribe_events('state_changed', (event) => {
+		switch (resource) {
+			case 'state': {
+				const entityId = String(this.getNodeParameter('entityId', null, {}) ?? '').trim();
+				return await startTrigger(this, (assistant, onEvent) =>
+					assistant.subscribe_events('state_changed', (event) => {
 						const changedId = event?.data?.entity_id;
 						if (typeof changedId === 'string' && (!entityId || changedId === entityId)) {
 							onEvent(event);
 						}
-					});
-					break;
-				}
-				case 'trigger': {
-					const triggerId = this.getNodeParameter('triggerId', null, {});
-					const deviceId = String(this.getNodeParameter('deviceId', null, {}) ?? '').trim();
-					// Asking for ".value" makes n8n convert each setting to the type of its field.
-					const settings = this.getNodeParameter('triggerSettings.value', {}) ?? {};
-					await assistant.subscribe_trigger(
-						deviceId,
-						triggerId as string[],
-						onEvent,
-						settings as Record<string, unknown>,
-					);
-					break;
-				}
-				default:
-					throw new NodeOperationError(this.getNode(), `Unknown resource: ${resource}`);
+					}),
+				);
 			}
-		});
+			case 'trigger': {
+				const triggerId = this.getNodeParameter('triggerId', null, {}) as string[];
+				const deviceId = String(this.getNodeParameter('deviceId', null, {}) ?? '').trim();
+				const settings = mapperFields((path) => this.getNodeParameter(path, {}), 'triggerSettings');
+				return await startTrigger(this, (assistant, onEvent) =>
+					assistant.subscribe_trigger(deviceId, triggerId, onEvent, settings),
+				);
+			}
+			default:
+				throw new NodeOperationError(this.getNode(), `Unknown resource: ${resource}`);
+		}
 	}
 }

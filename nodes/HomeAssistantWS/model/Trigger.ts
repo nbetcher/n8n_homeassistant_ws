@@ -40,9 +40,11 @@ export function selectTriggers(
 		.flat()
 		.map((id) => String(id ?? '').trim())
 		.filter(Boolean);
-	const ids = new Set(listed.map(triggerId));
+	// IDs are compared without the blanks around them, on both sides.
+	const listedId = (trigger: Trigger) => triggerId(trigger).trim();
+	const ids = new Set(listed.map(listedId));
 	return {
-		triggers: listed.filter((trigger) => wanted.includes(triggerId(trigger))),
+		triggers: listed.filter((trigger) => wanted.includes(listedId(trigger))),
 		wanted,
 		missing: wanted.filter((id) => !ids.has(id)),
 	};

@@ -81,14 +81,18 @@ async function executeNode(Node, parameters, options) {
 /** Starts a trigger node as n8n does. The caller must call stop(). */
 async function startTriggerNode(Node, parameters, options) {
 	const { nodeType, node, workflow, additionalData } = setUp(Node, parameters, options);
-	const run = { emitted: [], errors: [] };
+	// emits counts executions: every emit starts one, also an emit without items.
+	const run = { emitted: [], emits: 0, errors: [] };
 	const context = new TriggerContext(
 		workflow,
 		node,
 		additionalData,
 		options.mode ?? 'trigger',
 		'activate',
-		(data) => run.emitted.push(...data[0]),
+		(data) => {
+			run.emits++;
+			run.emitted.push(...data[0]);
+		},
 		(error) => run.errors.push(error),
 	);
 	const { closeFunction } = await nodeType.trigger.call(context);

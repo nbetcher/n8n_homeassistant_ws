@@ -171,13 +171,13 @@ Tested with Node 24 and the n8n-workflow version in `package-lock.json`, and loa
   * Map Automatically is switched off for the service field mapper. This node never read it.
   * An active trigger keeps retrying when Home Assistant refuses a command during connection setup, or the setup fails unexpectedly, and does not repeat the same warning on every attempt. Before, activation failed.
   * Device triggers can take settings, such as the threshold of a sensor trigger, under Trigger Settings. Before, a sensor trigger could be selected and never activated.
-  * A list or number typed into a service field is sent as a list or number. Before, it was sent as text unless it came from an expression.
+  * A list, object or number typed into a service field that takes one is sent as such. Before, it was sent as text unless it came from an expression. A field whose expression gives nothing is left out. A field that takes a list no longer accepts a single value that is not in a list.
   * IDs are used without the blanks around them. A target field that is left blank is not sent.
   * A logbook device or entity filter accepts a single ID, or several separated by commas, from an expression.
   * Listing service actions asks Home Assistant once per execution.
   * The generic trigger emits each entry of a list event as its own item, and a plain value under `result`.
   * The API key is used without the blanks around it. A missing key is an error and is not tried on Home Assistant.
-  * Errors about the host no longer repeat it.
+  * The error about a Host that cannot be used no longer repeats it.
   * A logbook time that does not exist, such as February 30, is refused by Home Assistant. Before, it was moved to another date.
   * Entity lists offer entities that have no registry entry. Lists accept a value that is not in them.
   * Waiting for Home Assistant to finish starting works with the token of a user who is not an administrator.

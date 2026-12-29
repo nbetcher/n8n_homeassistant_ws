@@ -68,12 +68,33 @@ export async function getMappingColumns(
 	}
 }
 
-function addFields(fields: ResourceMapperField[], definitions: Record<string, any> = {}): void {
-	for (const [id, field] of Object.entries(definitions)) {
+/**
+ * The fields of a service by ID. Home Assistant groups some of them, such as the advanced fields of
+ * light.turn_on, and a call takes them all side by side. The first field with an ID wins.
+ */
+export function serviceFieldDefinitions(
+	definitions: Record<string, any> | null | undefined,
+	found: Record<string, any> = {},
+): Record<string, any> {
+	for (const [id, field] of Object.entries(definitions ?? {})) {
 		if (field?.fields) {
-			addFields(fields, field.fields);
-		} else if (!fields.some((existing) => existing.id === id)) {
-			fields.push(createMappedField(id, field ?? {}));
+			serviceFieldDefinitions(field.fields, found);
+		} else if (!(id in found)) {
+			found[id] = field ?? {};
+		}
+	}
+	return found;
+}
+
+/** Whether Home Assistant takes any structure for this field: a list, an object or a plain value. */
+export function takesAnyStructure(field: Record<string, any> | undefined): boolean {
+	return Object.keys(field?.selector ?? {})[0] === 'object';
+}
+
+function addFields(fields: ResourceMapperField[], definitions: Record<string, any> = {}): void {
+	for (const [id, field] of Object.entries(serviceFieldDefinitions(definitions))) {
+		if (!fields.some((existing) => existing.id === id)) {
+			fields.push(createMappedField(id, field));
 		}
 	}
 }

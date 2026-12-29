@@ -20,7 +20,13 @@ export async function startTrigger(
 ): Promise<ITriggerResponse> {
 	const assistant = await openClient(context, 'reconnecting');
 	// Not returnJsonArray: it mistakes an event that has a "json" key for an item.
-	const onEvent = (event: unknown) => context.emit([resultItems(event).map((json) => ({ json }))]);
+	const onEvent = (event: unknown) => {
+		const items = resultItems(event).map((json) => ({ json }));
+		// An empty list is no event. An emit without items would still start an execution.
+		if (items.length > 0) {
+			context.emit([items]);
+		}
+	};
 
 	let active = false;
 	let subscribed: Promise<void> | undefined;

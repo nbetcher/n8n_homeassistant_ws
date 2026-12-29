@@ -177,7 +177,7 @@ describe('in n8n: device triggers that take settings', { concurrency: true }, ()
 
 		await assert.rejects(
 			startTriggerNode(HomeAssistantWsTrigger, parameters, { ha }),
-			/Refused.*takes settings \(above, below, for\).*Trigger Settings/s,
+			/Refused.*takes settings that are not set \(above, below, for\).*Trigger Settings/s,
 		);
 	});
 
@@ -463,5 +463,160 @@ describe('in n8n: entity lists', { concurrency: true }, () => {
 				['sun.sun', 'sun.sun'],
 			],
 		);
+	});
+});
+
+describe('in n8n: review of the first batch', { concurrency: true }, () => {
+	inN8n('a number field whose expression gives nothing is left out, not sent as 0', async (ha) => {
+		const parameters = serviceCall(
+			{
+				entity_id: 'light.desk',
+				brightness: '={{ $json.missing ?? "" }}',
+				transition: '={{ " " }}',
+			},
+			[
+				mapperField('entity_id', 'string'),
+				mapperField('brightness', 'number'),
+				mapperField('transition', 'number'),
+			],
+		);
+
+		await executeNode(HomeAssistantWs, parameters, { ha });
+
+		assert.deepStrictEqual(ha.received.call_service.service_data, { entity_id: 'light.desk' });
+	});
+
+	inN8n(
+		'a trigger setting whose expression gives nothing is left out, not sent as 0',
+		async (ha) => {
+			withSensorDevice(ha);
+			const parameters = deviceTrigger([TEMPERATURE], { above: '={{ "" }}', below: 5 }, [
+				mapperField('above', 'number'),
+				mapperField('below', 'number'),
+			]);
+
+			const run = await startTriggerNode(HomeAssistantWsTrigger, parameters, { ha });
+			await run.stop();
+
+			assert.deepStrictEqual(ha.received.subscribe_trigger.trigger, [{ ...TEMPERATURE, below: 5 }]);
+		},
+	);
+
+	inN8n(
+		'a list or object typed into a field that takes any structure is sent as one',
+		async (ha) => {
+			ha.results.get_services = {
+				light: {
+					turn_on: {
+						target: {},
+						fields: {
+							hs_color: { selector: { object: {} } },
+							advanced_fields: { fields: { xy_color: { selector: { object: {} } } } },
+							effect: { selector: { text: {} } },
+						},
+					},
+				},
+			};
+			const parameters = serviceCall(
+				{ hs_color: '[300, 70]', xy_color: ' {"x": 0.3} ', effect: '[not a list' },
+				[
+					mapperField('hs_color', 'string'),
+					mapperField('xy_color', 'string'),
+					mapperField('effect', 'string'),
+				],
+			);
+
+			await executeNode(HomeAssistantWs, parameters, { ha });
+
+			assert.deepStrictEqual(ha.received.call_service.service_data, {
+				hs_color: [300, 70],
+				xy_color: { x: 0.3 },
+				effect: '[not a list',
+			});
+		},
+	);
+
+	inN8n('text that looks like a list stays text in a field that takes text', async (ha) => {
+		ha.results.get_services = {
+			mqtt: { publish: { fields: { payload: { selector: { template: {} } } } } },
+		};
+		const parameters = {
+			...serviceCall({ payload: '{"state": "on"}' }, [mapperField('payload', 'string')]),
+			serviceDomainId: byId('mqtt'),
+			serviceId: byId('publish'),
+		};
+
+		await executeNode(HomeAssistantWs, parameters, { ha });
+
+		assert.deepStrictEqual(ha.received.call_service.service_data, { payload: '{"state": "on"}' });
+	});
+
+	inN8n(
+		'a service call with nothing that looks like a list asks for no service description',
+		async (ha) => {
+			await executeNode(
+				HomeAssistantWs,
+				serviceCall({ entity_id: 'light.desk' }, [mapperField('entity_id', 'string')]),
+				{ ha },
+			);
+
+			assert.strictEqual(ha.counts.get_services, undefined);
+		},
+	);
+
+	inN8n(
+		'a device trigger refused for lack of rights says so, and not that it needs settings',
+		async (ha) => {
+			withSensorDevice(ha);
+			ha.refuseWhen = (type) => type === 'subscribe_trigger';
+			ha.refusal = { code: 'unauthorized', message: 'Unauthorized' };
+			const parameters = deviceTrigger([TEMPERATURE], { above: 3 }, [
+				mapperField('above', 'number'),
+			]);
+
+			await assert.rejects(
+				startTriggerNode(HomeAssistantWsTrigger, parameters, { ha }),
+				(error) => {
+					assert.match(error.message, /Unauthorized.*administrator/s);
+					assert.doesNotMatch(error.message, /Trigger Settings/);
+					return true;
+				},
+			);
+		},
+	);
+
+	inN8n('a refused trigger is only told about the settings it was not given', async (ha) => {
+		withSensorDevice(ha);
+		ha.refuseWhen = (type) => type === 'subscribe_trigger';
+		const parameters = deviceTrigger([TEMPERATURE], { above: 3, below: 9, for: { minutes: 1 } }, [
+			mapperField('above', 'number'),
+			mapperField('below', 'number'),
+			mapperField('for', 'object'),
+		]);
+
+		await assert.rejects(startTriggerNode(HomeAssistantWsTrigger, parameters, { ha }), (error) => {
+			assert.match(error.message, /Refused/);
+			assert.doesNotMatch(error.message, /Trigger Settings/);
+			return true;
+		});
+	});
+
+	inN8n('an empty list event starts no execution', async (ha) => {
+		const run = await startTriggerNode(
+			HomeAssistantWsGenericTrigger,
+			{ type: 'config_entries/subscribe' },
+			{ ha },
+		);
+		try {
+			await eventually(() => ha.counts['config_entries/subscribe'] === 1, 'subscription');
+			const [client] = ha.clients;
+			const { id } = ha.lastCommand;
+			client.send(JSON.stringify({ type: 'event', id, event: [] }));
+			client.send(JSON.stringify({ type: 'event', id, event: { last: true } }));
+			await eventually(() => run.emitted.length > 0, 'the second event');
+			assert.strictEqual(run.emits, 1);
+		} finally {
+			await run.stop();
+		}
 	});
 });
