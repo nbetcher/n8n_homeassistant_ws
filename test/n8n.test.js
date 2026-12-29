@@ -23,6 +23,24 @@ function inN8n(name, test) {
 	});
 }
 
+/**
+ * Like assert.rejects, for a trigger. A trigger that starts although it should not is stopped first:
+ * left running, it would keep the test process alive and hide the failure behind a hang.
+ */
+async function assertDoesNotStart(starting, expected) {
+	let run;
+	try {
+		run = await starting;
+	} catch (error) {
+		assert.throws(() => {
+			throw error;
+		}, expected);
+		return;
+	}
+	await run.stop();
+	assert.fail('The trigger started');
+}
+
 const byId = (value) => ({ __rl: true, mode: 'name', value });
 
 /** A field of the service field mapper, as the editor stores it in the parameter. */
@@ -175,7 +193,7 @@ describe('in n8n: device triggers that take settings', { concurrency: true }, ()
 		withSensorDevice(ha);
 		const parameters = deviceTrigger([TEMPERATURE], null);
 
-		await assert.rejects(
+		await assertDoesNotStart(
 			startTriggerNode(HomeAssistantWsTrigger, parameters, { ha }),
 			/Refused.*takes settings that are not set \(above, below, for\).*Trigger Settings/s,
 		);
@@ -185,7 +203,7 @@ describe('in n8n: device triggers that take settings', { concurrency: true }, ()
 		withSensorDevice(ha);
 		const parameters = deviceTrigger([BUTTON], { above: 3 }, [mapperField('above', 'number')]);
 
-		await assert.rejects(
+		await assertDoesNotStart(
 			startTriggerNode(HomeAssistantWsTrigger, parameters, { ha }),
 			/No selected device trigger takes the setting: above/,
 		);
@@ -594,11 +612,14 @@ describe('in n8n: review of the first batch', { concurrency: true }, () => {
 			mapperField('for', 'object'),
 		]);
 
-		await assert.rejects(startTriggerNode(HomeAssistantWsTrigger, parameters, { ha }), (error) => {
-			assert.match(error.message, /Refused/);
-			assert.doesNotMatch(error.message, /Trigger Settings/);
-			return true;
-		});
+		await assertDoesNotStart(
+			startTriggerNode(HomeAssistantWsTrigger, parameters, { ha }),
+			(error) => {
+				assert.match(error.message, /Refused/);
+				assert.doesNotMatch(error.message, /Trigger Settings/);
+				return true;
+			},
+		);
 	});
 
 	inN8n('an empty list event starts no execution', async (ha) => {
