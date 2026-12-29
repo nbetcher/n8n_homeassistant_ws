@@ -5,7 +5,7 @@ const path = require('node:path');
 const { describe, it } = require('node:test');
 
 const NODES = '../dist/nodes/HomeAssistantWS/';
-const { websocketUrl } = require(NODES + 'HomeAssistant');
+const { websocketUrl } = require(NODES + 'Session');
 const { withTimeZone } = require(NODES + 'operations/LogbookOperations');
 const { readGenericCommand } = require(NODES + 'operations/GenericProperties');
 const { fieldType } = require(NODES + 'serviceMapping');
@@ -124,7 +124,7 @@ describe('node descriptions', () => {
 	it('credential defaults equal the client defaults', () => {
 		const { HomeAssistantWsApi } = require('../dist/credentials/HomeAssistantWsApi.credentials');
 		const { DEFAULT_RECONNECT_DELAY_SECONDS, DEFAULT_REQUEST_TIMEOUT_SECONDS } = require(
-			NODES + 'HomeAssistant',
+			NODES + 'Session',
 		);
 		const field = (name) =>
 			new HomeAssistantWsApi().properties.find((property) => property.name === name).default;
@@ -268,5 +268,37 @@ describe('the package', () => {
 		for (const [name, script] of Object.entries(packageJson.scripts)) {
 			assert.doesNotMatch(script, /\bnpx\b/, `the ${name} script uses npx`);
 		}
+	});
+});
+
+describe('per-item output', () => {
+	const { perItem } = require(NODES + 'utils');
+	const context = {
+		continueOnFail: () => false,
+		getNode: () => ({ name: 'Node', type: 'test', typeVersion: 1, parameters: {} }),
+		helpers: {
+			constructExecutionMetaData: (data, { itemData }) =>
+				data.map((item) => ({ ...item, pairedItem: itemData })),
+		},
+	};
+
+	it('links every result to its input item', async () => {
+		const [output] = await perItem(context, [{}, {}], async (i) => [{ item: i }, { again: i }]);
+		assert.deepStrictEqual(output, [
+			{ json: { item: 0 }, pairedItem: { item: 0 } },
+			{ json: { again: 0 }, pairedItem: { item: 0 } },
+			{ json: { item: 1 }, pairedItem: { item: 1 } },
+			{ json: { again: 1 }, pairedItem: { item: 1 } },
+		]);
+	});
+
+	it('gives each item its own objects when the operation returns the same ones for all', async () => {
+		const shared = [{ name: 'Kitchen', nested: { floor: 1 } }];
+		const [output] = await perItem(context, [{}, {}, {}], async () => shared);
+		assert.deepStrictEqual(output[2].json, shared[0]);
+		assert.notStrictEqual(output[0].json, output[1].json);
+		assert.notStrictEqual(output[1].json, output[2].json);
+		assert.notStrictEqual(output[1].json.nested, output[2].json.nested);
+		assert.notStrictEqual(output[0].json.nested, output[1].json.nested);
 	});
 });

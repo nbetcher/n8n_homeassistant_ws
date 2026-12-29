@@ -348,7 +348,7 @@ async function main() {
 			'options',
 			'homeAssistantWsTrigger',
 			'entityId',
-			'load_entity_options',
+			'loadEntityOptions',
 			{
 				resource: 'state',
 			},
@@ -361,7 +361,7 @@ async function main() {
 			'options',
 			'homeAssistantWsTrigger',
 			'triggerId',
-			'load_trigger_options',
+			'loadTriggerOptions',
 			{
 				resource: 'trigger',
 				deviceId: 'remote',
@@ -407,7 +407,7 @@ async function main() {
 			'resource-locator-results',
 			'homeAssistantWs',
 			'serviceId',
-			'search_service_options',
+			'searchServiceOptions',
 			{ resource: 'serviceAction', operation: 'execute', serviceDomainId: byList('light') },
 		);
 		assert.deepStrictEqual(

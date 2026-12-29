@@ -67,13 +67,10 @@ export async function getTriggerSettingColumns(
 	}
 
 	return withClient(this, async (assistant) => {
-		const { triggers } = selectTriggers(
-			await assistant.get_triggers_for_device(deviceId),
-			selected,
-		);
+		const { triggers } = selectTriggers(await assistant.getDeviceTriggers(deviceId), selected);
 		const fields: ResourceMapperField[] = [];
 		for (const trigger of triggers) {
-			for (const setting of await assistant.get_trigger_settings(trigger)) {
+			for (const setting of await assistant.getTriggerSettings(trigger)) {
 				if (!fields.some((field) => field.id === setting.name)) {
 					fields.push({
 						id: setting.name,

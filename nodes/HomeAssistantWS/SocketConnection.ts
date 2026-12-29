@@ -1,24 +1,8 @@
 import { Logger } from 'n8n-workflow';
 import { WebSocket } from 'ws';
 
-/** The connection failed, dropped or stopped responding. Trying again can work. */
-export class ConnectionError extends Error {}
-
-/** Access was refused, or the server would send us elsewhere: a rejected API key, HTTP 401 or 403, a redirect. Trying again cannot work. */
-export class AccessError extends Error {}
-
-/** Home Assistant answered a command with an error. The code is its own, such as not_found or unknown_command. */
-export class CommandError extends Error {
-	constructor(
-		message: string,
-		readonly code?: string,
-	) {
-		super(message);
-	}
-}
-
-/** A setting is wrong. Trying again cannot work until it is corrected. */
-export class ConfigurationError extends Error {}
+import { AccessError, CommandError, ConnectionError } from './errors';
+import { DEFAULT_TIMING, Timing } from './timing';
 
 /** The codes Node.js gives a TLS connection it refuses because of the certificate of the server. */
 const CERTIFICATE_PROBLEMS = new Set([
@@ -32,28 +16,34 @@ const CERTIFICATE_PROBLEMS = new Set([
 	'UNABLE_TO_VERIFY_LEAF_SIGNATURE',
 ]);
 
-type EventHandler = (event: any) => void;
+/** Receives what a subscription sends: mostly an object, sometimes a list or a plain value. */
+type EventHandler = (event: unknown) => void;
+
+/** A message of Home Assistant, as far as this connection reads it. */
+interface IncomingMessage {
+	type: string;
+	id: number;
+	/** With auth_invalid. */
+	message?: string;
+	/** With an event. */
+	event?: unknown;
+	/** With a result. */
+	success?: boolean;
+	result?: unknown;
+	error?: { code?: string; message?: string } | null;
+}
 
 interface PendingRequest {
-	resolve: (result: any) => void;
+	resolve: (result: unknown) => void;
 	reject: (error: Error) => void;
 	timer: NodeJS.Timeout;
 }
 
-export const timing = {
-	/** Opening the socket. */
-	handshake: 10000,
-	/** From opening the socket until Home Assistant has started and can be used. */
-	ready: 45000,
-	/** Between two looks at whether Home Assistant has started. */
-	startPoll: 1000,
-	/** After Home Assistant has started, integrations may still need a moment. */
-	settle: 10000,
-	/** Confirming a subscription. */
-	subscribe: 10000,
-	pingInterval: 30000,
-	pong: 10000,
-};
+export interface SocketConnectionOptions {
+	/** Whether to accept a certificate that cannot be verified, such as a self-signed one. */
+	allowUnauthorizedCerts?: boolean;
+	timing?: Timing;
+}
 
 /**
  * One websocket to Home Assistant, from opening to closing. It is never reused: a reconnect creates a
@@ -76,18 +66,20 @@ export class SocketConnection {
 	private nextId = 1;
 	private failure?: Error;
 	private resolveReady!: () => void;
+	private readonly timing: Timing;
 
 	constructor(
 		url: string,
 		private readonly accessToken: string,
 		private readonly logger: Logger,
-		options: { allowUnauthorizedCerts?: boolean } = {},
+		options: SocketConnectionOptions = {},
 	) {
+		this.timing = options.timing ?? DEFAULT_TIMING;
 		this.logger.debug(`connection to ${url}`);
 		// The API key is sent in a message, so redirect header stripping cannot protect it.
 		this.ws = new WebSocket(url, {
 			followRedirects: false,
-			handshakeTimeout: timing.handshake,
+			handshakeTimeout: this.timing.handshakeMs,
 			rejectUnauthorized: options.allowUnauthorizedCerts !== true,
 		});
 
@@ -134,26 +126,42 @@ export class SocketConnection {
 
 		this.readyTimer = setTimeout(
 			() => this.fail(new ConnectionError('Home Assistant did not become ready in time')),
-			timing.ready,
+			this.timing.readyMs,
 		);
 	}
 
-	/** Sends a command and waits for its result. */
-	request(
+	/** Sends a command and waits for its result, for as long as the limit allows. */
+	request(type: string, params: object, timeoutMs: number): Promise<unknown> {
+		return this.exchange(type, params, timeoutMs);
+	}
+
+	/** Resolves once Home Assistant confirms the subscription. Its events go to the handler from then on. */
+	async subscribe(type: string, params: object, onEvent: EventHandler): Promise<void> {
+		await this.exchange(type, params, this.timing.subscribeMs, onEvent);
+	}
+
+	/** Sends a command without waiting for its result. */
+	send(type: string, params: object): void {
+		this.write(type, params);
+	}
+
+	private exchange(
 		type: string,
-		params: object = {},
-		timeout: number,
+		params: object,
+		timeoutMs: number,
 		onEvent?: EventHandler,
-	): Promise<any> {
+	): Promise<unknown> {
 		return new Promise((resolve, reject) => {
-			const id = this.send(type, params);
+			const id = this.write(type, params);
 			const timer = setTimeout(() => {
 				this.pending.delete(id);
 				this.subscriptions.delete(id);
 				reject(
-					new ConnectionError(`Home Assistant did not answer "${type}" within ${timeout / 1000} s`),
+					new ConnectionError(
+						`Home Assistant did not answer "${type}" within ${timeoutMs / 1000} s`,
+					),
 				);
-			}, timeout);
+			}, timeoutMs);
 			this.pending.set(id, { resolve, reject, timer });
 			if (onEvent) {
 				this.subscriptions.set(id, onEvent);
@@ -161,13 +169,8 @@ export class SocketConnection {
 		});
 	}
 
-	/** Resolves once Home Assistant confirms the subscription. */
-	async subscribe(type: string, params: object, onEvent: EventHandler): Promise<void> {
-		await this.request(type, params, timing.subscribe, onEvent);
-	}
-
-	/** Sends a command without waiting for its result, and returns its id. */
-	send(type: string, params: object = {}): number {
+	/** Returns the ID the command was sent with. */
+	private write(type: string, params: object): number {
 		if (this.ws.readyState !== WebSocket.OPEN) {
 			throw this.failure ?? new ConnectionError('The connection to Home Assistant is closed');
 		}
@@ -224,7 +227,7 @@ export class SocketConnection {
 	}
 
 	private onMessage(text: string): void {
-		let message: any;
+		let message: IncomingMessage;
 		try {
 			message = JSON.parse(text);
 		} catch {
@@ -264,7 +267,7 @@ export class SocketConnection {
 	}
 
 	/** A handler that throws must not take the connection, or the process, down with it. */
-	private dispatch(id: number, event: any): void {
+	private dispatch(id: number, event: unknown): void {
 		try {
 			this.subscriptions.get(id)?.(event);
 		} catch (error) {
@@ -272,7 +275,7 @@ export class SocketConnection {
 		}
 	}
 
-	private onResult(message: any): void {
+	private onResult(message: IncomingMessage): void {
 		const request = this.pending.get(message.id);
 		if (!request) {
 			return;
@@ -301,19 +304,21 @@ export class SocketConnection {
 		this.logger.info('Home Assistant is still starting, waiting for it');
 		do {
 			await new Promise<void>((resolve) => {
-				this.waitTimer = setTimeout(resolve, timing.startPoll);
+				this.waitTimer = setTimeout(resolve, this.timing.startPollMs);
 			});
 		} while (!(await this.isRunning()));
 		// Home Assistant has started in time. The wait that follows must not count against the limit.
 		clearTimeout(this.readyTimer);
 		await new Promise<void>((resolve) => {
-			this.waitTimer = setTimeout(resolve, timing.settle);
+			this.waitTimer = setTimeout(resolve, this.timing.settleMs);
 		});
 	}
 
 	private async isRunning(): Promise<boolean> {
-		const config = await this.request('get_config', {}, timing.ready);
-		return String(config.state).trim().toUpperCase() === 'RUNNING';
+		const config = (await this.request('get_config', {}, this.timing.readyMs)) as {
+			state?: unknown;
+		} | null;
+		return String(config?.state).trim().toUpperCase() === 'RUNNING';
 	}
 
 	private onReady(): void {
@@ -323,11 +328,11 @@ export class SocketConnection {
 		clearTimeout(this.readyTimer);
 		this.pingTimer = setInterval(() => {
 			this.ping().catch((error) => this.fail(error));
-		}, timing.pingInterval);
+		}, this.timing.pingIntervalMs);
 		this.resolveReady();
 	}
 
 	private async ping(): Promise<void> {
-		await this.request('ping', {}, timing.pong);
+		await this.request('ping', {}, this.timing.pongMs);
 	}
 }

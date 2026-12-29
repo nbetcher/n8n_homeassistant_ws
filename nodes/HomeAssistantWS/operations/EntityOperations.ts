@@ -7,7 +7,7 @@ import {
 } from 'n8n-workflow';
 import { HomeAssistant } from '../HomeAssistant';
 import { matchesEntityFilter } from '../model/Entity';
-import { forEachItem, mapResults, once, ownCopy } from '../utils';
+import { once, perItem } from '../utils';
 
 export const entityOperations: INodeProperties[] = [
 	{
@@ -57,7 +57,7 @@ export const entityFields: INodeProperties[] = [
 						type: 'list',
 						typeOptions: {
 							searchable: true,
-							searchListMethod: 'search_entity_type_options',
+							searchListMethod: 'searchEntityTypeOptions',
 						},
 					},
 					{
@@ -82,7 +82,7 @@ export const entityFields: INodeProperties[] = [
 						type: 'list',
 						typeOptions: {
 							searchable: true,
-							searchListMethod: 'search_area_options',
+							searchListMethod: 'searchAreaOptions',
 						},
 					},
 					{
@@ -107,7 +107,7 @@ export const entityFields: INodeProperties[] = [
 						type: 'list',
 						typeOptions: {
 							searchable: true,
-							searchListMethod: 'search_device_options',
+							searchListMethod: 'searchDeviceOptions',
 						},
 					},
 					{
@@ -131,27 +131,22 @@ export async function executeEntityOperation(
 
 	switch (operation) {
 		case 'list': {
-			const load = once(() => assistant.get_entities());
-			return mapResults(
-				t,
-				items,
-				await forEachItem(t, items, async (i) => {
-					const areaId = t.getNodeParameter('additionalFields.areaId', i, '', {
-						extractValue: true,
-					}) as string;
-					const entityType = t.getNodeParameter('additionalFields.entityType', i, '', {
-						extractValue: true,
-					}) as string;
-					const deviceId = t.getNodeParameter('additionalFields.deviceId', i, '', {
-						extractValue: true,
-					}) as string;
+			const load = once(() => assistant.getEntities());
+			return perItem(t, items, async (i) => {
+				const areaId = t.getNodeParameter('additionalFields.areaId', i, '', {
+					extractValue: true,
+				}) as string;
+				const entityType = t.getNodeParameter('additionalFields.entityType', i, '', {
+					extractValue: true,
+				}) as string;
+				const deviceId = t.getNodeParameter('additionalFields.deviceId', i, '', {
+					extractValue: true,
+				}) as string;
 
-					const matching = (await load()).filter((entity) =>
-						matchesEntityFilter(entity, { entityType, areaId, deviceId }),
-					);
-					return ownCopy(matching as any[], i);
-				}),
-			);
+				return (await load()).filter((entity) =>
+					matchesEntityFilter(entity, { entityType, areaId, deviceId }),
+				);
+			});
 		}
 		default:
 			throw new NodeOperationError(t.getNode(), `Unknown operation: ${operation}`);

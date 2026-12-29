@@ -3,7 +3,7 @@ import {
 	ICredentialTestFunctions,
 	INodeCredentialTestResult,
 } from 'n8n-workflow';
-import { createClient } from '../client';
+import { createSession } from '../client';
 
 export async function homeAssistantWsApiTest(
 	this: ICredentialTestFunctions,
@@ -22,10 +22,13 @@ export async function homeAssistantWsApiTest(
 		};
 	}
 	try {
-		// Home Assistant accepted the API key once the connection is ready.
-		await createClient(credential.data, this.logger, 'oneShot').oneShot((assistant) =>
-			assistant.waitForConnection(),
-		);
+		const session = createSession(credential.data, this.logger, 'single');
+		try {
+			// Home Assistant accepted the API key once the connection is ready.
+			await session.connected();
+		} finally {
+			session.close();
+		}
 	} catch (error) {
 		// n8n expects the reason as a result. A thrown error would not reach the credential dialog.
 		return {

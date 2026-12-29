@@ -6,14 +6,23 @@ import {
 	NodeApiError,
 	NodeOperationError,
 } from 'n8n-workflow';
-import { CommandError } from './SocketConnection';
+import { CommandError } from './errors';
 
-/** Both action nodes have one output. Keep each result linked to its source input. */
-export function mapResults(
+/**
+ * Runs an operation once per input item and returns the output of a node with one output: every
+ * result linked to its input item, in input order, and no object shared between two items. An
+ * operation may return the same objects for every item, such as a list that it loaded once.
+ */
+export async function perItem(
 	t: IExecuteFunctions,
 	items: unknown[],
-	results: IDataObject[][],
-): INodeExecutionData[][] {
+	run: (itemIndex: number) => Promise<object[]>,
+): Promise<INodeExecutionData[][]> {
+	const results = await forEachItem(t, items, async (i) => {
+		const result = (await run(i)) as IDataObject[];
+		// Changing an item in a later node must not change the others.
+		return i === 0 ? result : deepCopy(result);
+	});
 	const output = items.flatMap((_, i) =>
 		// Not returnJsonArray: it mistakes a result that has a "json" key for an item.
 		t.helpers.constructExecutionMetaData(
@@ -25,12 +34,12 @@ export function mapResults(
 }
 
 /**
- * Runs an operation once per input item and collects the results in input order.
+ * Collects the results of an operation in input order.
  *
  * A failure names its item. When the node is set to continue on failure, the item gets the error
  * message, and the code if Home Assistant sent one, as its result and the remaining items still run.
  */
-export async function forEachItem(
+async function forEachItem(
 	t: IExecuteFunctions,
 	items: unknown[],
 	run: (itemIndex: number) => Promise<IDataObject[]>,
@@ -67,11 +76,6 @@ function itemError(t: IExecuteFunctions, error: any, itemIndex: number): Error {
 		nodeError.description = error.message;
 	}
 	return nodeError;
-}
-
-/** Input items must not share objects: changing one in a later node would change the others. */
-export function ownCopy<T extends IDataObject[]>(data: T, itemIndex: number): T {
-	return itemIndex === 0 ? data : deepCopy(data);
 }
 
 /** Loads on the first call. Every call returns that same promise, also when it is rejected. */

@@ -39,7 +39,7 @@ export async function getMappingColumns(
 		});
 	} else {
 		return withClient(this, async (assistant) => {
-			const service = await assistant.get_service_action(serviceDomainId, serviceId);
+			const service = await assistant.getServiceAction(serviceDomainId, serviceId);
 
 			if (!service) {
 				return Promise.resolve({

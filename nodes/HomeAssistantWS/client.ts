@@ -1,15 +1,17 @@
 import { FunctionsBase, ICredentialsDecrypted, Logger, NodeOperationError } from 'n8n-workflow';
+
+import { ConfigurationError } from './errors';
 import { HomeAssistant } from './HomeAssistant';
-import { ConfigurationError } from './SocketConnection';
+import { Session } from './Session';
 
 export const CREDENTIAL_NAME = 'homeAssistantWsApi';
 
-/** Whether a lost connection ends the client, or is restored until the client is closed. */
-export type ClientMode = 'oneShot' | 'reconnecting';
+/** Whether a session ends with its one connection, or restores lost ones until it is closed. */
+export type SessionMode = 'single' | 'restoring';
 
 type Credentials = NonNullable<ICredentialsDecrypted['data']>;
 
-/** What a client needs from the n8n function that uses it. */
+/** What a session needs from the n8n function that uses it. */
 export interface ClientContext {
 	getCredentials(type: string): Promise<Credentials>;
 	getNode: FunctionsBase['getNode'];
@@ -26,19 +28,22 @@ function seconds(value: unknown): number | undefined {
 	return Number.isFinite(number) && number > 0 ? number : undefined;
 }
 
-/** Throws a ConfigurationError when the host or protocol cannot be used, or there is no API key. */
-export function createClient(
+/**
+ * Starts a session from the fields of a credential. The caller must close it.
+ * Throws a ConfigurationError when the host or protocol cannot be used, or there is no API key.
+ */
+export function createSession(
 	credentials: Credentials,
 	logger: Logger,
-	mode: ClientMode,
-): HomeAssistant {
-	return new HomeAssistant(
+	mode: SessionMode,
+): Session {
+	return new Session(
 		{
 			protocol: text(credentials.protocol),
 			host: text(credentials.host),
 			apiKey: text(credentials.apiKey),
 			allowUnauthorizedCerts: credentials.allowUnauthorizedCerts === true,
-			reconnect: mode === 'reconnecting',
+			restore: mode === 'restoring',
 			reconnectDelaySeconds: seconds(credentials.reconnectDelay),
 			requestTimeoutSeconds: seconds(credentials.requestTimeout),
 		},
@@ -46,11 +51,11 @@ export function createClient(
 	);
 }
 
-/** Opens a client with the credential of the node. The caller must close it. */
-export async function openClient(context: ClientContext, mode: ClientMode): Promise<HomeAssistant> {
+/** Starts a session with the credential of the node. The caller must close it. */
+export async function openSession(context: ClientContext, mode: SessionMode): Promise<Session> {
 	const credentials = await context.getCredentials(CREDENTIAL_NAME);
 	try {
-		return createClient(credentials, context.logger, mode);
+		return createSession(credentials, context.logger, mode);
 	} catch (error) {
 		if (error instanceof ConfigurationError) {
 			// A host, protocol or API key that cannot work. Retrying would hide the mistake.
@@ -60,11 +65,15 @@ export async function openClient(context: ClientContext, mode: ClientMode): Prom
 	}
 }
 
-/** Runs something with a client that is closed afterwards, whatever happens. */
+/** Runs something with the commands of a session that is closed afterwards, whatever happens. */
 export async function withClient<T>(
 	context: ClientContext,
 	run: (assistant: HomeAssistant) => Promise<T>,
 ): Promise<T> {
-	const assistant = await openClient(context, 'oneShot');
-	return assistant.oneShot(run);
+	const session = await openSession(context, 'single');
+	try {
+		return await run(session.assistant);
+	} finally {
+		session.close();
+	}
 }

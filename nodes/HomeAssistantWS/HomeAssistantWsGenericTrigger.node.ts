@@ -36,8 +36,6 @@ export class HomeAssistantWsGenericTrigger implements INodeType {
 
 	async trigger(this: ITriggerFunctions): Promise<ITriggerResponse> {
 		const { type, params } = readGenericCommand(this, (name) => this.getNodeParameter(name, null));
-		return startTrigger(this, (assistant, onEvent) =>
-			assistant.subscribe_generic(type, params, onEvent),
-		);
+		return startTrigger(this, (assistant, onEvent) => assistant.subscribe(type, params, onEvent));
 	}
 }

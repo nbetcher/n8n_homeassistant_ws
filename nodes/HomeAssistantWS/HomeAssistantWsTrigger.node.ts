@@ -6,7 +6,7 @@ import {
 	NodeOperationError,
 } from 'n8n-workflow';
 import { MAIN } from './connectionTypes';
-import { load_device_options, load_entity_options, load_trigger_options } from './loadOptions';
+import { loadDeviceOptions, loadEntityOptions, loadTriggerOptions } from './loadOptions';
 import { startTrigger } from './startTrigger';
 import { getTriggerSettingColumns } from './triggerSettings';
 import { mapperFields } from './utils';
@@ -61,7 +61,7 @@ export class HomeAssistantWsTrigger implements INodeType {
 				},
 
 				typeOptions: {
-					loadOptionsMethod: 'load_entity_options',
+					loadOptionsMethod: 'loadEntityOptions',
 					allowArbitraryValues: true,
 				},
 			},
@@ -81,7 +81,7 @@ export class HomeAssistantWsTrigger implements INodeType {
 				},
 
 				typeOptions: {
-					loadOptionsMethod: 'load_device_options',
+					loadOptionsMethod: 'loadDeviceOptions',
 					allowArbitraryValues: true,
 				},
 			},
@@ -101,7 +101,7 @@ export class HomeAssistantWsTrigger implements INodeType {
 
 				typeOptions: {
 					loadOptionsDependsOn: ['deviceId'],
-					loadOptionsMethod: 'load_trigger_options',
+					loadOptionsMethod: 'loadTriggerOptions',
 					allowArbitraryValues: true,
 				},
 			},
@@ -147,9 +147,9 @@ export class HomeAssistantWsTrigger implements INodeType {
 
 	methods = {
 		loadOptions: {
-			load_entity_options,
-			load_device_options,
-			load_trigger_options,
+			loadEntityOptions,
+			loadDeviceOptions,
+			loadTriggerOptions,
 		},
 		resourceMapping: {
 			getTriggerSettingColumns,
@@ -166,8 +166,8 @@ export class HomeAssistantWsTrigger implements INodeType {
 			case 'state': {
 				const entityId = String(this.getNodeParameter('entityId', null, {}) ?? '').trim();
 				return await startTrigger(this, (assistant, onEvent) =>
-					assistant.subscribe_events('state_changed', (event) => {
-						const changedId = event?.data?.entity_id;
+					assistant.subscribeEvents('state_changed', (event) => {
+						const changedId = event.data?.entity_id;
 						if (typeof changedId === 'string' && (!entityId || changedId === entityId)) {
 							onEvent(event);
 						}
@@ -179,7 +179,7 @@ export class HomeAssistantWsTrigger implements INodeType {
 				const deviceId = String(this.getNodeParameter('deviceId', null, {}) ?? '').trim();
 				const settings = mapperFields((path) => this.getNodeParameter(path, {}), 'triggerSettings');
 				return await startTrigger(this, (assistant, onEvent) =>
-					assistant.subscribe_trigger(deviceId, triggerId, onEvent, settings),
+					assistant.subscribeDeviceTriggers({ deviceId, triggerIds: triggerId, settings }, onEvent),
 				);
 			}
 			default:

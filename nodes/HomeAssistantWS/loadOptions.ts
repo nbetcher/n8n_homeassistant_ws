@@ -31,23 +31,23 @@ async function map_options_to_search(
 }
 
 /** Entity types are the domains that entities exist for. Most loaded components have no entities. */
-export async function load_entity_type_options(
+export async function loadEntityTypeOptions(
 	this: ILoadOptionsFunctions,
 ): Promise<INodePropertyOptions[]> {
 	return withClient(this, async (assistant) => {
-		const domains = await assistant.get_entity_domains();
+		const domains = await assistant.getEntityDomains();
 		return domains.map((domain) => ({ name: domain, value: domain }));
 	});
 }
 
-export async function search_entity_type_options(
+export async function searchEntityTypeOptions(
 	this: ILoadOptionsFunctions,
 	filter?: string,
 ): Promise<INodeListSearchResult> {
-	return await map_options_to_search.call(this, load_entity_type_options, filter);
+	return await map_options_to_search.call(this, loadEntityTypeOptions, filter);
 }
 
-export async function load_service_options(
+export async function loadServiceOptions(
 	this: ILoadOptionsFunctions,
 ): Promise<INodePropertyOptions[]> {
 	const domain = (
@@ -59,7 +59,7 @@ export async function load_service_options(
 	}
 
 	return withClient(this, async (assistant) => {
-		const services = await assistant.get_service_actions(domain);
+		const services = await assistant.getServiceActions(domain);
 
 		// Scripts and other services created by the user often have no name.
 		return services.map((service) => ({
@@ -70,39 +70,39 @@ export async function load_service_options(
 	});
 }
 
-export async function search_service_options(
+export async function searchServiceOptions(
 	this: ILoadOptionsFunctions,
 	filter?: string,
 ): Promise<INodeListSearchResult> {
-	return await map_options_to_search.call(this, load_service_options, filter);
+	return await map_options_to_search.call(this, loadServiceOptions, filter);
 }
 
-export async function load_service_domain_options(
+export async function loadServiceDomainOptions(
 	this: ILoadOptionsFunctions,
 ): Promise<INodePropertyOptions[]> {
 	return withClient(this, async (assistant) => {
-		const services = await assistant.get_service_domains();
+		const services = await assistant.getServiceDomains();
 
 		return services.map((service) => ({ name: service, value: service }));
 	});
 }
 
-export async function search_service_domain_options(
+export async function searchServiceDomainOptions(
 	this: ILoadOptionsFunctions,
 	filter?: string,
 ): Promise<INodeListSearchResult> {
-	return await map_options_to_search.call(this, load_service_domain_options, filter);
+	return await map_options_to_search.call(this, loadServiceDomainOptions, filter);
 }
 
 /**
  * Every entity that has a state or is in the registry. The registry only knows entities that have
  * a unique ID, so an entity defined in YAML without one exists as a state alone.
  */
-export async function load_entity_options(
+export async function loadEntityOptions(
 	this: ILoadOptionsFunctions,
 ): Promise<INodePropertyOptions[]> {
 	return withClient(this, async (assistant) => {
-		const entities = await assistant.get_entities();
+		const entities = await assistant.getEntities();
 		const registered = new Set(entities.map((entity) => entity.entity_id));
 
 		const fromRegistry = entities.map((entity) => {
@@ -122,7 +122,7 @@ export async function load_entity_options(
 			}
 		});
 
-		const fromStates = (await assistant.get_states())
+		const fromStates = (await assistant.getStates())
 			.filter((state) => state.entity_id && !registered.has(state.entity_id))
 			.map((state) => {
 				const attributes = state.attributes as { friendly_name?: unknown } | undefined;
@@ -139,18 +139,18 @@ export async function load_entity_options(
 	});
 }
 
-export async function search_entity_options(
+export async function searchEntityOptions(
 	this: ILoadOptionsFunctions,
 	filter?: string,
 ): Promise<INodeListSearchResult> {
-	return await map_options_to_search.call(this, load_entity_options, filter);
+	return await map_options_to_search.call(this, loadEntityOptions, filter);
 }
 
-export async function load_device_options(
+export async function loadDeviceOptions(
 	this: ILoadOptionsFunctions,
 ): Promise<INodePropertyOptions[]> {
 	return withClient(this, async (assistant) => {
-		const components = await assistant.get_all_devices();
+		const components = await assistant.getDevices();
 
 		return components.map((component) => {
 			const description = [component.manufacturer, component.model].filter(Boolean).join(' ');
@@ -163,14 +163,14 @@ export async function load_device_options(
 	});
 }
 
-export async function search_device_options(
+export async function searchDeviceOptions(
 	this: ILoadOptionsFunctions,
 	filter?: string,
 ): Promise<INodeListSearchResult> {
-	return await map_options_to_search.call(this, load_device_options, filter);
+	return await map_options_to_search.call(this, loadDeviceOptions, filter);
 }
 
-export async function load_trigger_options(
+export async function loadTriggerOptions(
 	this: ILoadOptionsFunctions,
 ): Promise<INodePropertyOptions[]> {
 	const deviceId = String(this.getNodeParameter('deviceId', null, {}) ?? '').trim();
@@ -179,9 +179,9 @@ export async function load_trigger_options(
 	}
 
 	return withClient(this, async (assistant) => {
-		const triggers = await assistant.get_triggers_for_device(deviceId);
+		const triggers = await assistant.getDeviceTriggers(deviceId);
 		const entities = triggers.some((trigger) => trigger.entity_id)
-			? await assistant.get_entities()
+			? await assistant.getEntities()
 			: [];
 		return triggers.map((trigger) => {
 			// A device with several entities has the same trigger types for each of them. Home Assistant
@@ -198,11 +198,11 @@ export async function load_trigger_options(
 	});
 }
 
-export async function load_area_options(
+export async function loadAreaOptions(
 	this: ILoadOptionsFunctions,
 ): Promise<INodePropertyOptions[]> {
 	return withClient(this, async (assistant) => {
-		const components = await assistant.get_areas();
+		const components = await assistant.getAreas();
 		return components.map((area) => ({
 			name: area.name || area.area_id || '',
 			value: area.area_id,
@@ -210,9 +210,9 @@ export async function load_area_options(
 	});
 }
 
-export async function search_area_options(
+export async function searchAreaOptions(
 	this: ILoadOptionsFunctions,
 	filter?: string,
 ): Promise<INodeListSearchResult> {
-	return await map_options_to_search.call(this, load_area_options, filter);
+	return await map_options_to_search.call(this, loadAreaOptions, filter);
 }

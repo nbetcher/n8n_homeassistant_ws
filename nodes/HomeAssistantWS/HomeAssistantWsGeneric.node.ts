@@ -6,7 +6,7 @@ import {
 } from 'n8n-workflow';
 import { MAIN } from './connectionTypes';
 import { withClient } from './client';
-import { forEachItem, mapResults, resultItems } from './utils';
+import { perItem, resultItems } from './utils';
 import { credentialTest } from './cred';
 
 import { genericNodeProperties, readGenericCommand } from './operations/GenericProperties';
@@ -45,7 +45,7 @@ export class HomeAssistantWsGeneric implements INodeType {
 	async execute(this: IExecuteFunctions): Promise<INodeExecutionData[][]> {
 		const items = this.getInputData();
 		return withClient(this, async (assistant) => {
-			const results = await forEachItem(this, items, async (i) => {
+			return perItem(this, items, async (i) => {
 				const { type, params } = readGenericCommand(
 					this,
 					(name) => this.getNodeParameter(name, i, null),
@@ -54,10 +54,9 @@ export class HomeAssistantWsGeneric implements INodeType {
 				if (this.getNodeParameter('response', i, true)) {
 					return resultItems(await assistant.sendCommand(type, params));
 				}
-				await assistant.send_no_response(type, params);
+				await assistant.sendWithoutResult(type, params);
 				return [];
 			});
-			return mapResults(this, items, results);
 		});
 	}
 }

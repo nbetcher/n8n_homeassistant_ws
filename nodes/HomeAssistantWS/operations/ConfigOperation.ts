@@ -6,7 +6,7 @@ import {
 	NodeOperationError,
 } from 'n8n-workflow';
 import { HomeAssistant } from '../HomeAssistant';
-import { forEachItem, mapResults, once, ownCopy } from '../utils';
+import { once, perItem } from '../utils';
 
 export const configOperations: INodeProperties[] = [
 	{
@@ -40,15 +40,8 @@ export async function executeConfigOperations(
 
 	switch (operation) {
 		case 'get': {
-			const load = once(() => assistant.get_system_config());
-			return mapResults(
-				t,
-				items,
-				await forEachItem(t, items, async (i) => {
-					const config = await load();
-					return ownCopy([config as any], i);
-				}),
-			);
+			const load = once(() => assistant.getConfig());
+			return perItem(t, items, async () => [await load()]);
 		}
 		default:
 			throw new NodeOperationError(t.getNode(), `Unknown operation: ${operation}`);

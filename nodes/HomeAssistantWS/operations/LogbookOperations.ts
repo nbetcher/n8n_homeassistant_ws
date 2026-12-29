@@ -6,7 +6,7 @@ import {
 	NodeOperationError,
 } from 'n8n-workflow';
 import { HomeAssistant } from '../HomeAssistant';
-import { forEachItem, mapResults } from '../utils';
+import { perItem } from '../utils';
 
 export const logbookOperations: INodeProperties[] = [
 	{
@@ -76,7 +76,7 @@ export const logbookFields: INodeProperties[] = [
 					'Choose from the list, or specify IDs using an <a href="https://docs.n8n.io/code/expressions/">expression</a>',
 				default: [],
 				typeOptions: {
-					loadOptionsMethod: 'load_device_options',
+					loadOptionsMethod: 'loadDeviceOptions',
 					allowArbitraryValues: true,
 				},
 			},
@@ -89,7 +89,7 @@ export const logbookFields: INodeProperties[] = [
 					'Choose from the list, or specify IDs using an <a href="https://docs.n8n.io/code/expressions/">expression</a>',
 				default: [],
 				typeOptions: {
-					loadOptionsMethod: 'load_entity_options',
+					loadOptionsMethod: 'loadEntityOptions',
 					allowArbitraryValues: true,
 				},
 			},
@@ -114,32 +114,22 @@ export async function executeLogbookOperation(
 
 	switch (operation) {
 		case 'read':
-			return mapResults(
-				t,
-				items,
-				await forEachItem(t, items, async (i) => {
-					const timeZone = t.getTimezone();
-					const startTime = withTimeZone(t.getNodeParameter('startTime', i), timeZone);
-					if (!startTime) {
-						throw new NodeOperationError(t.getNode(), 'Start Time is required', { itemIndex: i });
-					}
-					const endTime = withTimeZone(
-						t.getNodeParameter('additionalFields.endTime', i, null),
-						timeZone,
-					);
-					const deviceIds = idList(t.getNodeParameter('additionalFields.deviceIds', i, null));
-					const entityIds = idList(t.getNodeParameter('additionalFields.entityIds', i, null));
-					const contextId = t.getNodeParameter('additionalFields.contextId', i, null);
+			return perItem(t, items, async (i) => {
+				const timeZone = t.getTimezone();
+				const startTime = withTimeZone(t.getNodeParameter('startTime', i), timeZone);
+				if (!startTime) {
+					throw new NodeOperationError(t.getNode(), 'Start Time is required', { itemIndex: i });
+				}
+				const endTime = withTimeZone(
+					t.getNodeParameter('additionalFields.endTime', i, null),
+					timeZone,
+				);
+				const deviceIds = idList(t.getNodeParameter('additionalFields.deviceIds', i, null));
+				const entityIds = idList(t.getNodeParameter('additionalFields.entityIds', i, null));
+				const contextId = t.getNodeParameter('additionalFields.contextId', i, null);
 
-					return (await assistant.get_logbook({
-						startTime,
-						endTime,
-						deviceIds,
-						entityIds,
-						contextId,
-					})) as IDataObject[];
-				}),
-			);
+				return assistant.getLogbook({ startTime, endTime, deviceIds, entityIds, contextId });
+			});
 		default:
 			throw new NodeOperationError(t.getNode(), `Unknown operation: ${operation}`);
 	}

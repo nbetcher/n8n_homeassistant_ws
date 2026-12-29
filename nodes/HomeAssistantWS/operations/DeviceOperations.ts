@@ -6,7 +6,7 @@ import {
 	NodeOperationError,
 } from 'n8n-workflow';
 import { HomeAssistant } from '../HomeAssistant';
-import { forEachItem, mapResults, once, ownCopy } from '../utils';
+import { once, perItem } from '../utils';
 
 export const deviceOperations: INodeProperties[] = [
 	{
@@ -56,7 +56,7 @@ export const deviceFields: INodeProperties[] = [
 						type: 'list',
 						typeOptions: {
 							searchable: true,
-							searchListMethod: 'search_area_options',
+							searchListMethod: 'searchAreaOptions',
 						},
 					},
 					{
@@ -81,18 +81,13 @@ export async function executeDeviceOperation(
 
 	switch (operation) {
 		case 'list': {
-			const load = once(() => assistant.get_all_devices());
-			return mapResults(
-				t,
-				items,
-				await forEachItem(t, items, async (i) => {
-					const areaId = (
-						t.getNodeParameter('additionalFields.areaId', i, '', { extractValue: true }) as string
-					)?.trim();
-					const matching = (await load()).filter((device) => !areaId || device.area_id === areaId);
-					return ownCopy(matching as any[], i);
-				}),
-			);
+			const load = once(() => assistant.getDevices());
+			return perItem(t, items, async (i) => {
+				const areaId = (
+					t.getNodeParameter('additionalFields.areaId', i, '', { extractValue: true }) as string
+				)?.trim();
+				return (await load()).filter((device) => !areaId || device.area_id === areaId);
+			});
 		}
 		default:
 			throw new NodeOperationError(t.getNode(), `Unknown operation: ${operation}`);

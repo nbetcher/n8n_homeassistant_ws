@@ -6,7 +6,7 @@ import {
 	NodeOperationError,
 } from 'n8n-workflow';
 import { HomeAssistant } from '../HomeAssistant';
-import { forEachItem, mapResults } from '../utils';
+import { perItem } from '../utils';
 
 export const categoryOperations: INodeProperties[] = [
 	{
@@ -55,19 +55,15 @@ export async function executeCategoryOperations(
 
 	switch (operation) {
 		case 'list':
-			return mapResults(
-				t,
-				items,
-				await forEachItem(t, items, (i) => {
-					const scope = String(t.getNodeParameter('categoryScope', i) ?? '').trim();
-					if (!scope) {
-						throw new NodeOperationError(t.getNode(), 'Category Scope is required', {
-							itemIndex: i,
-						});
-					}
-					return assistant.get_categories(scope);
-				}),
-			);
+			return perItem(t, items, async (i) => {
+				const scope = String(t.getNodeParameter('categoryScope', i) ?? '').trim();
+				if (!scope) {
+					throw new NodeOperationError(t.getNode(), 'Category Scope is required', {
+						itemIndex: i,
+					});
+				}
+				return assistant.getCategories(scope);
+			});
 		default:
 			throw new NodeOperationError(t.getNode(), `Unknown operation: ${operation}`);
 	}

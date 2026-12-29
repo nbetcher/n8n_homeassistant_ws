@@ -472,7 +472,7 @@ describe('in n8n: entity lists', { concurrency: true }, () => {
 		const options = await callEditorMethod(
 			HomeAssistantWsTrigger,
 			'loadOptions',
-			'load_entity_options',
+			'loadEntityOptions',
 			{ resource: 'state' },
 			{ ha },
 		);

@@ -8,14 +8,14 @@ import {
 import { MAIN } from './connectionTypes';
 import { withClient } from './client';
 import {
-	load_device_options,
-	load_entity_options,
-	search_area_options,
-	search_device_options,
-	search_entity_options,
-	search_entity_type_options,
-	search_service_domain_options,
-	search_service_options,
+	loadDeviceOptions,
+	loadEntityOptions,
+	searchAreaOptions,
+	searchDeviceOptions,
+	searchEntityOptions,
+	searchEntityTypeOptions,
+	searchServiceDomainOptions,
+	searchServiceOptions,
 } from './loadOptions';
 import { areaFields, areaOperations, executeAreaOperation } from './operations/AreaOperations';
 import {
@@ -147,16 +147,16 @@ export class HomeAssistantWs implements INodeType {
 
 	methods = {
 		loadOptions: {
-			load_entity_options,
-			load_device_options,
+			loadEntityOptions,
+			loadDeviceOptions,
 		},
 		listSearch: {
-			search_entity_type_options,
-			search_area_options,
-			search_entity_options,
-			search_device_options,
-			search_service_options,
-			search_service_domain_options,
+			searchEntityTypeOptions,
+			searchAreaOptions,
+			searchEntityOptions,
+			searchDeviceOptions,
+			searchServiceOptions,
+			searchServiceDomainOptions,
 		},
 		credentialTest,
 		resourceMapping: {

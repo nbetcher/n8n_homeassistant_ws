@@ -11,7 +11,7 @@ const {
 } = require('../test-support/fakeHomeAssistant');
 
 const NODES = '../dist/nodes/HomeAssistantWS/';
-const { timing } = require(NODES + 'SocketConnection');
+const { DEFAULT_TIMING: timing } = require(NODES + 'timing');
 const { SocketConnection } = require(NODES + 'SocketConnection');
 const { HomeAssistantWs } = require(NODES + 'HomeAssistantWs.node');
 const { HomeAssistantWsGeneric } = require(NODES + 'HomeAssistantWsGeneric.node');
@@ -23,13 +23,13 @@ const { getMappingColumns } = require(NODES + 'serviceMapping');
 const editorMethods = require(NODES + 'loadOptions');
 
 Object.assign(timing, {
-	handshake: 1000,
-	ready: 2000,
-	startPoll: 50,
-	settle: 100,
-	subscribe: 500,
-	pingInterval: 500,
-	pong: 300,
+	handshakeMs: 1000,
+	readyMs: 2000,
+	startPollMs: 50,
+	settleMs: 100,
+	subscribeMs: 500,
+	pingIntervalMs: 500,
+	pongMs: 300,
 });
 
 const BUTTON_ID = triggerId(BUTTON_JSON);
@@ -771,18 +771,18 @@ describe('review: timing', () => {
 	scenario(
 		'stay connected when Home Assistant finishes starting shortly before the limit',
 		async (ha, start) => {
-			const settle = timing.settle;
+			const settle = timing.settleMs;
 			const run = await start();
 			ha.running = false;
 			ha.dropClients();
 			await eventually(() => ha.connections === 2, 'reconnect');
 			try {
-				timing.settle = 800;
+				timing.settleMs = 800;
 				await sleep(1500);
 				ha.running = true;
 				await sleep(1000);
 			} finally {
-				timing.settle = settle;
+				timing.settleMs = settle;
 			}
 			await assertReceivesEventsOnce(ha, run);
 			assert.strictEqual(ha.connections, 2);
@@ -790,8 +790,8 @@ describe('review: timing', () => {
 	);
 
 	scenario('drop the handler of a subscription that timed out', async (ha) => {
-		const pingInterval = timing.pingInterval;
-		timing.pingInterval = 60000;
+		const pingInterval = timing.pingIntervalMs;
+		timing.pingIntervalMs = 60000;
 		const connection = new SocketConnection(
 			`ws://127.0.0.1:${ha.port}/api/websocket`,
 			'token',
@@ -799,7 +799,7 @@ describe('review: timing', () => {
 		);
 		try {
 			await connection.ready;
-			ha.latency = timing.subscribe + 300;
+			ha.latency = timing.subscribeMs + 300;
 			let events = 0;
 			await assert.rejects(
 				connection.subscribe('subscribe_events', { event_type: 'late' }, () => events++),
@@ -811,7 +811,7 @@ describe('review: timing', () => {
 			await sleep(100);
 			assert.strictEqual(events, 0);
 		} finally {
-			timing.pingInterval = pingInterval;
+			timing.pingIntervalMs = pingInterval;
 			connection.close();
 		}
 	});
@@ -991,7 +991,7 @@ describe('review: actions', { concurrency: true }, () => {
 			['', ''],
 		);
 		assert.strictEqual('device' in items[0].json, false);
-		await loadOptions(ha, 'load_entity_options');
+		await loadOptions(ha, 'loadEntityOptions');
 	});
 
 	scenario('resolve only states whose entity is in the registry', async (ha) => {
@@ -1175,7 +1175,7 @@ describe('review: editor helpers', { concurrency: true }, () => {
 			{ entity_id: 'sensor.disabled' },
 		];
 		ha.results['config/device_registry/list'] = [];
-		const { results } = await loadOptions(ha, 'search_entity_type_options');
+		const { results } = await loadOptions(ha, 'searchEntityTypeOptions');
 		assert.deepStrictEqual(
 			results,
 			['light', 'sensor', 'sun'].map((domain) => ({ name: domain, value: domain })),
@@ -1205,28 +1205,28 @@ describe('review: editor helpers', { concurrency: true }, () => {
 			{ ...BUTTON_JSON, type: 'turned_on', entity_id: 'reg3' },
 		];
 
-		assert.deepStrictEqual(await loadOptions(ha, 'load_service_options'), []);
+		assert.deepStrictEqual(await loadOptions(ha, 'loadServiceOptions'), []);
 		assert.deepStrictEqual(
-			await loadOptions(ha, 'load_service_options', { serviceDomainId: 'script' }),
+			await loadOptions(ha, 'loadServiceOptions', { serviceDomainId: 'script' }),
 			[
 				{ name: 'blink', value: 'blink', description: '' },
 				{ name: 'Named', value: 'named', description: '' },
 			],
 		);
-		assert.deepStrictEqual(await loadOptions(ha, 'load_device_options'), [
+		assert.deepStrictEqual(await loadOptions(ha, 'loadDeviceOptions'), [
 			{ name: 'My lamp', value: 'dev', description: 'Acme L1' },
 			{ name: 'bare', value: 'bare', description: '' },
 		]);
-		assert.deepStrictEqual(await loadOptions(ha, 'load_entity_options'), [
+		assert.deepStrictEqual(await loadOptions(ha, 'loadEntityOptions'), [
 			{ name: 'My lamp', value: 'light.lamp', description: 'light.lamp' },
 			{ name: 'sensor.lonely', value: 'sensor.lonely', description: 'sensor.lonely' },
 			{ name: 'Door', value: 'binary_sensor.door', description: 'My lamp: binary_sensor.door' },
 		]);
-		assert.deepStrictEqual(await loadOptions(ha, 'load_area_options'), [
+		assert.deepStrictEqual(await loadOptions(ha, 'loadAreaOptions'), [
 			{ name: 'kitchen', value: 'kitchen' },
 		]);
 		assert.deepStrictEqual(
-			(await loadOptions(ha, 'load_trigger_options', { deviceId: 'dev' })).map(
+			(await loadOptions(ha, 'loadTriggerOptions', { deviceId: 'dev' })).map(
 				(option) => option.name,
 			),
 			['turned_on (light.lamp)', 'turned_on (Door)'],
@@ -1246,13 +1246,13 @@ describe('review: editor helpers', { concurrency: true }, () => {
 				BUTTON_JSON,
 				{ ...BUTTON_JSON, entity_id: 'light.lamp' },
 			];
-			for (const kind of ['entity', 'device', 'area']) {
-				assert.strictEqual((await loadOptions(ha, `load_${kind}_options`))[0].name, '', kind);
-				const { results } = await loadOptions(ha, `search_${kind}_options`, {}, 'lamp');
+			for (const kind of ['Entity', 'Device', 'Area']) {
+				assert.strictEqual((await loadOptions(ha, `load${kind}Options`))[0].name, '', kind);
+				const { results } = await loadOptions(ha, `search${kind}Options`, {}, 'lamp');
 				assert.strictEqual(results.length, 1, kind);
 			}
 			ha.results['config/entity_registry/list'] = [{ entity_id: 'light.lamp', name: 'Lamp' }];
-			const names = (await loadOptions(ha, 'load_trigger_options', { deviceId: 'device' })).map(
+			const names = (await loadOptions(ha, 'loadTriggerOptions', { deviceId: 'device' })).map(
 				(option) => option.name,
 			);
 			assert.deepStrictEqual(names, ['pressed', 'pressed (Lamp)']);
@@ -1311,7 +1311,7 @@ describe('fixes: client', { concurrency: true }, () => {
 	scenario('editor dropdowns give up after the request timeout of the credential', async (ha) => {
 		ha.ignore.add('config/area_registry/list');
 		const waited = Promise.race([
-			loadOptions(ha, 'load_area_options'),
+			loadOptions(ha, 'loadAreaOptions'),
 			sleep(3000).then(() => {
 				throw new Error('still waiting after 3 s');
 			}),

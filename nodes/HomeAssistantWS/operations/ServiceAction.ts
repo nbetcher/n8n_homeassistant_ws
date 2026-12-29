@@ -8,7 +8,7 @@ import {
 import { HomeAssistant } from '../HomeAssistant';
 import { ServiceAction } from '../model/ServiceAction';
 import { serviceFieldDefinitions, takesAnyStructure, TARGET_FIELDS } from '../serviceMapping';
-import { forEachItem, mapperFields, mapResults, once, ownCopy } from '../utils';
+import { mapperFields, once, perItem } from '../utils';
 
 function serviceDomain(settings: {
 	operation: string;
@@ -29,7 +29,7 @@ function serviceDomain(settings: {
 				type: 'list',
 				typeOptions: {
 					searchable: true,
-					searchListMethod: 'search_service_domain_options',
+					searchListMethod: 'searchServiceDomainOptions',
 				},
 			},
 			{
@@ -97,7 +97,7 @@ export const serviceActionOperations: INodeProperties[] = [
 				type: 'list',
 				typeOptions: {
 					searchable: true,
-					searchListMethod: 'search_service_options',
+					searchListMethod: 'searchServiceOptions',
 				},
 			},
 			{
@@ -181,28 +181,19 @@ export async function executeServiceActionOperation(
 	switch (operation) {
 		case 'list': {
 			// The answer holds every service of every domain. One request serves all items.
-			const load = once(() => assistant.get_service_actions());
-			return mapResults(
-				t,
-				items,
-				await forEachItem(t, items, async (i) => {
-					const domain = String(
-						t.getNodeParameter('serviceDomainId', i, '', { extractValue: true }) ?? '',
-					).trim();
-					const matching = (await load()).filter((action) => !domain || action.domain === domain);
-					return ownCopy(matching as IDataObject[], i);
-				}),
-			);
+			const load = once(() => assistant.getServiceActions());
+			return perItem(t, items, async (i) => {
+				const domain = String(
+					t.getNodeParameter('serviceDomainId', i, '', { extractValue: true }) ?? '',
+				).trim();
+				return (await load()).filter((action) => !domain || action.domain === domain);
+			});
 		}
 		case 'execute': {
-			const loadServices = once(() => assistant.get_service_actions());
-			return mapResults(
-				t,
-				items,
-				await forEachItem(t, items, async (i) => [
-					await executeServiceAction(t, assistant, i, loadServices),
-				]),
-			);
+			const loadServices = once(() => assistant.getServiceActions());
+			return perItem(t, items, async (i) => [
+				await executeServiceAction(t, assistant, i, loadServices),
+			]);
 		}
 		default:
 			throw new NodeOperationError(t.getNode(), `Unknown operation: ${operation}`);
@@ -288,7 +279,7 @@ async function executeServiceAction(
 
 	const returnResponse = additionalFields.response as boolean | undefined;
 
-	return (await assistant.call_service({
+	return (await assistant.callService({
 		domain: serviceDomain,
 		service: serviceName,
 		serviceData,

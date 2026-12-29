@@ -7,7 +7,7 @@ import {
 } from 'n8n-workflow';
 import { HomeAssistant } from '../HomeAssistant';
 import { effectiveAreaId, entityDomain, normalizeDomain } from '../model/Entity';
-import { forEachItem, mapResults, once, ownCopy } from '../utils';
+import { once, perItem } from '../utils';
 
 export const stateOperations: INodeProperties[] = [
 	{
@@ -57,7 +57,7 @@ export const stateFields: INodeProperties[] = [
 						type: 'list',
 						typeOptions: {
 							searchable: true,
-							searchListMethod: 'search_entity_type_options',
+							searchListMethod: 'searchEntityTypeOptions',
 						},
 					},
 					{
@@ -83,7 +83,7 @@ export const stateFields: INodeProperties[] = [
 						type: 'list',
 						typeOptions: {
 							searchable: true,
-							searchListMethod: 'search_entity_options',
+							searchListMethod: 'searchEntityOptions',
 						},
 					},
 					{
@@ -109,7 +109,7 @@ export const stateFields: INodeProperties[] = [
 						type: 'list',
 						typeOptions: {
 							searchable: true,
-							searchListMethod: 'search_area_options',
+							searchListMethod: 'searchAreaOptions',
 						},
 					},
 					{
@@ -161,14 +161,14 @@ async function getStates(
 		(filter) => !(filter instanceof Error) && Boolean(filter.resolveEntities || filter.areaId),
 	);
 
-	const load = once(() => assistant.get_states(resolve));
-	const results = await forEachItem(t, items, async (i) => {
+	const load = once(() => assistant.getStates(resolve));
+	return perItem(t, items, async (i) => {
 		const filter = filters[i];
 		if (filter instanceof Error) {
 			throw filter;
 		}
 		const { entityType, areaId, entityId, resolveEntities } = filter;
-		const matching = (await load())
+		return (await load())
 			.filter(
 				(state) =>
 					(!areaId || effectiveAreaId(state.entity) === areaId) &&
@@ -176,10 +176,7 @@ async function getStates(
 					(!entityId || state.entity_id === entityId),
 			)
 			.map(({ entity, ...state }) => (resolveEntities && entity ? { ...state, entity } : state));
-		return ownCopy(matching as IDataObject[], i);
 	});
-
-	return mapResults(t, items, results);
 }
 
 export function executeStateOperation(
