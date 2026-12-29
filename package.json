@@ -23,8 +23,8 @@
     "dev": "tsc --watch",
     "format": "prettier nodes credentials test test-support --write",
     "format:check": "prettier nodes credentials test test-support --check",
-    "lint": "eslint nodes credentials package.json",
-    "lintfix": "eslint nodes credentials package.json --fix",
+    "lint": "eslint nodes credentials package.json test test-support",
+    "lintfix": "eslint nodes credentials package.json test test-support --fix",
     "pretest": "npm run build",
     "test": "node --test",
     "prepublishOnly": "npm run build && eslint -c .eslintrc.prepublish.js nodes credentials package.json"

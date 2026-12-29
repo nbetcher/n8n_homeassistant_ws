@@ -134,7 +134,6 @@ export const serviceActionOperations: INodeProperties[] = [
 					plural: 'fields',
 				},
 				addAllFields: false,
-				multiKeyMatch: true,
 				supportAutoMap: false,
 			},
 		},

@@ -145,7 +145,7 @@ Active workflows use changed settings after they are activated again, or after n
 
 ## Compatibility
 
-Tested with Node 24 and the n8n-workflow version in `package-lock.json`. On every push, the packed package also runs in the current n8n release against a fake Home Assistant: an action workflow, the three kinds of trigger, the editor's lists and the credential test. Older Node and n8n versions are expected to work but are not tested.
+Tested with Node 22 and 24 and the n8n-workflow version in `package-lock.json`. On every push, the packed package also runs in the current n8n release against a fake Home Assistant: an action workflow, the three kinds of trigger, the editor's lists and the credential test. Older Node and n8n versions are not tested.
 
 ## Development
 

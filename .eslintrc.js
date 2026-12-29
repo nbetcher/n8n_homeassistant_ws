@@ -18,9 +18,22 @@ module.exports = {
 		extraFileExtensions: ['.json'],
 	},
 
-	ignorePatterns: ['.eslintrc.js', '**/*.js', '**/node_modules/**', '**/dist/**'],
+	// Only the tests are JavaScript that is linted. Tool configuration and the build output are not.
+	ignorePatterns: ['/*.js', '**/node_modules/**', '**/dist/**'],
 
 	overrides: [
+		{
+			files: ['test/**/*.js', 'test-support/**/*.js'],
+			parser: 'espree',
+			parserOptions: { ecmaVersion: 2024, sourceType: 'script' },
+			env: { browser: false, node: true, es2024: true },
+			extends: ['eslint:recommended'],
+			rules: {
+				eqeqeq: 'error',
+				'no-var': 'error',
+				'prefer-const': 'error',
+			},
+		},
 		{
 			files: ['package.json'],
 			plugins: ['eslint-plugin-n8n-nodes-base'],
