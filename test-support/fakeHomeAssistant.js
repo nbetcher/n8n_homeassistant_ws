@@ -26,6 +26,8 @@ class FakeHomeAssistant {
 	connections = 0;
 	running = true;
 	rejectToken = false;
+	/** The only API key that is accepted. Any key is, while this is undefined. */
+	expectedToken = undefined;
 	upgradeStatus = 101;
 	attempts = 0;
 	results = {};
@@ -85,7 +87,10 @@ class FakeHomeAssistant {
 			if (client.silent || this.ignore.has(type)) return;
 			if (this.drop.has(type)) return client.terminate();
 			if (type === 'auth') {
-				if (!this.rejectToken) return reply({ type: 'auth_ok' });
+				const accepted =
+					!this.rejectToken &&
+					(this.expectedToken === undefined || params.access_token === this.expectedToken);
+				if (accepted) return reply({ type: 'auth_ok' });
 				reply({ type: 'auth_invalid', message: 'Invalid access token' });
 				return client.close();
 			}

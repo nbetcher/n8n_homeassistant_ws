@@ -16,7 +16,17 @@ export interface ClientContext {
 	logger: Logger;
 }
 
-/** Throws a ConfigurationError when the host or protocol cannot be used. */
+/** n8n hands over credential fields without a type. A field that was never filled in is missing. */
+function text(value: unknown): string {
+	return value === undefined || value === null ? '' : String(value);
+}
+
+function seconds(value: unknown): number | undefined {
+	const number = Number(value);
+	return Number.isFinite(number) && number > 0 ? number : undefined;
+}
+
+/** Throws a ConfigurationError when the host or protocol cannot be used, or there is no API key. */
 export function createClient(
 	credentials: Credentials,
 	logger: Logger,
@@ -24,12 +34,12 @@ export function createClient(
 ): HomeAssistant {
 	return new HomeAssistant(
 		{
-			protocol: credentials.protocol,
-			host: credentials.host,
-			apiKey: credentials.apiKey,
+			protocol: text(credentials.protocol),
+			host: text(credentials.host),
+			apiKey: text(credentials.apiKey),
 			reconnect: mode === 'reconnecting',
-			reconnectDelaySeconds: credentials.reconnectDelay,
-			requestTimeoutSeconds: credentials.requestTimeout,
+			reconnectDelaySeconds: seconds(credentials.reconnectDelay),
+			requestTimeoutSeconds: seconds(credentials.requestTimeout),
 		},
 		logger,
 	);
@@ -42,7 +52,7 @@ export async function openClient(context: ClientContext, mode: ClientMode): Prom
 		return createClient(credentials, context.logger, mode);
 	} catch (error) {
 		if (error instanceof ConfigurationError) {
-			// A host or protocol that cannot work. Retrying would hide the mistake.
+			// A host, protocol or API key that cannot work. Retrying would hide the mistake.
 			throw new NodeOperationError(context.getNode(), error);
 		}
 		throw error;

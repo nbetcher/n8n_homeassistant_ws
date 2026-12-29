@@ -24,16 +24,18 @@ function asList<T>(data: unknown): T[] {
 export const DEFAULT_RECONNECT_DELAY_SECONDS = 5;
 export const DEFAULT_REQUEST_TIMEOUT_SECONDS = 30;
 
+/** What a client is made from. Text is trimmed and numbers get their defaults when the client is created. */
 export interface HomeAssistantSettings {
-	protocol: unknown;
-	host: unknown;
-	apiKey: unknown;
+	/** ws or wss. Credentials saved before the setting existed have none, and mean ws. */
+	protocol?: string;
+	host: string;
+	apiKey: string;
 	/** Whether a lost connection is restored. */
 	reconnect: boolean;
 	/** Seconds between attempts to reconnect. */
-	reconnectDelaySeconds?: unknown;
+	reconnectDelaySeconds?: number;
 	/** Seconds to wait for the result of a command. */
-	requestTimeoutSeconds?: unknown;
+	requestTimeoutSeconds?: number;
 }
 
 export interface LogbookQuery {
@@ -56,12 +58,12 @@ export interface ServiceCall {
 const MAX_TIMER_DELAY = 2 ** 31 - 1;
 
 /** Credentials saved before a setting existed do not have it, and n8n does not enforce its minimum. */
-function toMilliseconds(seconds: unknown, defaultSeconds: number): number {
+function toMilliseconds(seconds: number | undefined, defaultSeconds: number): number {
 	return Math.min(MAX_TIMER_DELAY, Math.max(1, Number(seconds) || defaultSeconds) * 1000);
 }
 
 /** Builds the address to connect to, and refuses settings that can never work. */
-export function websocketUrl(protocol: unknown, host: unknown): string {
+export function websocketUrl(protocol: string | undefined, host: string): string {
 	// Credentials saved before the protocol could be chosen always used ws.
 	const scheme =
 		String(protocol ?? '')
@@ -113,14 +115,21 @@ export class HomeAssistant extends EventEmitter {
 	private reportedProblem?: string;
 	private reconnectTimer?: NodeJS.Timeout;
 	private stopped = false;
+	private readonly accessToken: string;
 
-	/** Throws a ConfigurationError when the host or protocol cannot be used. */
+	/** Throws a ConfigurationError when the host or protocol cannot be used, or there is no API key. */
 	constructor(
 		private readonly settings: HomeAssistantSettings,
 		private readonly logger: Logger,
 	) {
 		super();
 		this.url = websocketUrl(settings.protocol, settings.host);
+		// A key is usually pasted, and often with a line break. Trying a missing one would be a failed
+		// login, and Home Assistant can ban an address for those.
+		this.accessToken = String(settings.apiKey ?? '').trim();
+		if (!this.accessToken) {
+			throw new ConfigurationError('API Key is required.');
+		}
 		this.requestTimeout = toMilliseconds(
 			settings.requestTimeoutSeconds,
 			DEFAULT_REQUEST_TIMEOUT_SECONDS,
@@ -153,7 +162,7 @@ export class HomeAssistant extends EventEmitter {
 	}
 
 	private connect(): SocketConnection {
-		const connection = new SocketConnection(this.url, String(this.settings.apiKey), this.logger);
+		const connection = new SocketConnection(this.url, this.accessToken, this.logger);
 		connection.ready.then(
 			() => this.onConnected(),
 			() => {},

@@ -228,3 +228,31 @@ describe('in n8n: device triggers that take settings', { concurrency: true }, ()
 		assert.match(result.emptyFieldsNotice, /take no settings/);
 	});
 });
+
+describe('in n8n: the credential', { concurrency: true }, () => {
+	const listAreas = { resource: 'area', operation: 'list' };
+	const withApiKey = (ha, apiKey) => async () => ({ ...(await ha.credentials()), apiKey });
+
+	inN8n('an API key pasted with blanks or a line break around it is accepted', async (ha) => {
+		ha.expectedToken = 'token';
+
+		await executeNode(HomeAssistantWs, listAreas, { ha, credentials: withApiKey(ha, ' token\n') });
+
+		assert.strictEqual(ha.counts['config/area_registry/list'], 1);
+	});
+
+	for (const [name, apiKey] of [
+		['a missing', undefined],
+		['an empty', ''],
+		['a blank', '  '],
+	]) {
+		inN8n(`${name} API key is refused without trying it on Home Assistant`, async (ha) => {
+			await assert.rejects(
+				executeNode(HomeAssistantWs, listAreas, { ha, credentials: withApiKey(ha, apiKey) }),
+				/API Key is required/,
+			);
+			// Every rejected login counts toward a ban of this address.
+			assert.strictEqual(ha.attempts, 0);
+		});
+	}
+});
