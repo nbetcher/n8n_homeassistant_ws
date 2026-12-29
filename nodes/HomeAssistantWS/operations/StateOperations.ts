@@ -1,5 +1,6 @@
 import { IDataObject, IExecuteFunctions, INodeExecutionData, INodeProperties, NodeOperationError } from "n8n-workflow";
 import { entityDomain, HomeAssistant, normalizeDomain } from "../HomeAssistant";
+import { effectiveAreaId } from "../model/Entity";
 import { State } from "../model/State";
 import { forEachItem, mapResults, ownCopy } from "../utils";
 
@@ -156,7 +157,7 @@ async function getStates(t: IExecuteFunctions, assistant: HomeAssistant, items: 
 		states ??= assistant.get_states(resolve);
 		const matching = (await states)
 			.filter((state) =>
-				(!areaId || (state.entity?.area_id ?? state.entity?.device?.area_id) === areaId) &&
+				(!areaId || effectiveAreaId(state.entity) === areaId) &&
 				(!entityType || entityDomain(state.entity_id) === entityType) &&
 				(!entityId || state.entity_id === entityId),
 			)

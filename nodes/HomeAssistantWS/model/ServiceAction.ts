@@ -15,27 +15,13 @@
 // 	domain: 'light'
 // },
 
-
-export class ServiceAction {
-	name: string;
-	description: string;
-	fields: Record<string, any>;
-	target: Record<string, any>;
+/** A service, as Home Assistant describes it, plus its ID and domain. */
+export interface ServiceAction {
 	id: string;
 	domain: string;
-
-	constructor(data?: Partial<ServiceAction>) {
-		// Keep fields this class does not list, such as ones added by a newer Home Assistant.
-		Object.assign(this, data);
-		this.name = data?.name ?? '';
-		this.description = data?.description ?? '';
-		this.fields = data?.fields ?? {};
-		this.target = data?.target ?? {};
-		this.id = data?.id ?? '';
-		this.domain = data?.domain ?? '';
-	}
-
-	static fromJSON(json: any): ServiceAction {
-		return new ServiceAction(json);
-	}
+	name?: string;
+	description?: string;
+	fields?: Record<string, any>;
+	target?: Record<string, any> | null;
+	[key: string]: unknown;
 }

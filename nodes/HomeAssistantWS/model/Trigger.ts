@@ -1,35 +1,18 @@
-
-export class Trigger {
-
-	platform: string;
-	type: string;
-	subtype?: string;
-	device_id: string;
+/** A device trigger, as Home Assistant lists it. */
+export interface Trigger {
+	device_id?: string;
 	entity_id?: string;
-	domain: string;
-	metadata: any;
+	type?: string;
+	subtype?: string;
+	domain?: string;
+	[key: string]: unknown;
+}
 
-	constructor(data?: Partial<Trigger>) {
-		// Keep fields this class does not list, such as ones added by a newer Home Assistant.
-		Object.assign(this, data);
-		this.platform = data?.platform ?? '';
-		this.domain = data?.domain ?? '';
-		this.device_id = data?.device_id ?? '';
-		this.subtype = data?.subtype;
-		this.type = data?.type ?? '';
-		this.entity_id = data?.entity_id;
-		this.metadata = data?.metadata ?? {};
-	}
+// Stored in saved workflows as the value of a selected trigger. Changing the format breaks them.
+export function triggerId(trigger: Trigger): string {
+	return [trigger.device_id, trigger.entity_id, trigger.type, trigger.subtype].filter(Boolean).join('/');
+}
 
-	static fromJSON(json: any): Trigger {
-		return new Trigger(json);
-	}
-
-	getId(): string {
-		return [this.device_id, this.entity_id, this.type, this.subtype].filter(Boolean).join('/')
-	}
-
-	getName(): string {
-		return [this.type, this.subtype].filter(Boolean).join(': ')
-	}
+export function triggerName(trigger: Trigger): string {
+	return [trigger.type, trigger.subtype].filter(Boolean).join(': ');
 }

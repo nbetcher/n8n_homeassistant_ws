@@ -5,9 +5,9 @@ import { CredentialInformation, Logger } from "n8n-workflow";
 import { Area } from "./model/Area";
 import { Config } from "./model/Config";
 import { Device } from "./model/Device";
-import { Entity } from "./model/Entity";
+import { effectiveAreaId, Entity, toEntity } from "./model/Entity";
 import { State } from "./model/State";
-import { Trigger } from "./model/Trigger";
+import { Trigger, triggerId } from "./model/Trigger";
 import { AuthenticationError, ConfigurationError, SocketConnection } from "./SocketConnection";
 
 
@@ -21,6 +21,11 @@ export function entityDomain(entityId: unknown): string {
 /** "sensor", " sensor " and "sensor." all mean the sensor domain. */
 export function normalizeDomain(entityType: unknown): string {
 	return String(entityType ?? '').trim().replace(/\.+$/, '');
+}
+
+/** An answer that is not a list, such as null, counts as an empty one. */
+function asList<T>(data: unknown): T[] {
+	return Array.isArray(data) ? data : [];
 }
 
 interface HomeAssistantOptions {
@@ -192,7 +197,7 @@ export class HomeAssistant extends EventEmitter {
 		}
 
 		return this.send_with_single_response('logbook/get_events', (data: any) => {
-			return Promise.resolve(data as any[])
+			return Promise.resolve(asList<any>(data))
 		}, params)
 	}
 
@@ -223,15 +228,10 @@ export class HomeAssistant extends EventEmitter {
 		return this.get_all_devices().then(devices => {
 
 			return this.send_with_single_response('config/entity_registry/list', (data: any) => {
-				const result = (data as any[])
-					.map(item => {
-						const entity = Entity.fromJSON(item)
-						const device = devices.find(d => d.id === entity.device_id);
-						entity.device = device;
-						return entity;
-					})
+				const result = asList<Record<string, unknown>>(data)
+					.map(row => toEntity(row, row.device_id ? devices.find(d => d.id === row.device_id) : undefined))
 					.filter(item => {
-						const inArea = !area || (item.area_id ?? item.device?.area_id) === area;
+						const inArea = !area || effectiveAreaId(item) === area;
 						const inType = !domain || item.entity_type === domain;
 						const inDevice = !device || item.device_id === device;
 
@@ -241,13 +241,6 @@ export class HomeAssistant extends EventEmitter {
 				return Promise.resolve(result)
 			})
 		})
-	}
-
-	resolve_state(state: State, entities: Entity[]): State {
-		const entity = entities.find(e => e.entity_id === state.entity_id);
-
-		state.entity = entity;
-		return state
 	}
 
 	get_states(resolve: boolean = false): Promise<State[]> {
@@ -263,13 +256,12 @@ export class HomeAssistant extends EventEmitter {
 			}
 
 			return resolving.then(entities => {
-				const resolvedData = (data as any[])
-					.map(item => State.fromJSON(item))
-					.map(item => {
+				const resolvedData = asList<State>(data)
+					.map(state => {
 						if (resolve) {
-							return this.resolve_state(item, entities)
+							return { ...state, entity: entities.find(e => e.entity_id === state.entity_id) }
 						} else {
-							return item
+							return state
 						}
 					})
 				return Promise.resolve(resolvedData)
@@ -290,14 +282,13 @@ export class HomeAssistant extends EventEmitter {
 
 	get_system_config(): Promise<Config> {
 		return this.send_with_single_response('get_config', (data: any) => {
-			return Promise.resolve(Config.fromJSON(data))
+			return Promise.resolve(data as Config)
 		})
 	}
 
 	get_all_devices(): Promise<Device[]> {
 		return this.send_with_single_response('config/device_registry/list', (data: any) => {
-			return Promise.resolve((data as any[])
-				.map(item => Device.fromJSON(item)))
+			return Promise.resolve(asList<Device>(data))
 		})
 	}
 
@@ -312,21 +303,19 @@ export class HomeAssistant extends EventEmitter {
 
 	get_categories(scope: string): Promise<any[]> {
 		return this.send_with_single_response('config/category_registry/list', (data: any) => {
-			return Promise.resolve(data)
+			return Promise.resolve(asList<any>(data))
 		}, { scope: scope })
 	}
 
 	get_areas(): Promise<Area[]> {
 		return this.send_with_single_response('config/area_registry/list', (data: any) => {
-			return Promise.resolve((data as any[])
-				.map(item => Area.fromJSON(item)))
+			return Promise.resolve(asList<Area>(data))
 		})
 	}
 
 	get_triggers_for_device(deviceId: string): Promise<Trigger[]> {
 		return this.send_with_single_response('device_automation/trigger/list', (data: any) => {
-			return Promise.resolve((data as any[])
-				.map(item => Trigger.fromJSON(item)))
+			return Promise.resolve(asList<Trigger>(data))
 		}, { device_id: deviceId })
 	}
 
@@ -339,7 +328,7 @@ export class HomeAssistant extends EventEmitter {
 
 		// An expression can supply a single ID as text, and text.includes() would match parts of it.
 		const wanted = (Array.isArray(trigger) ? trigger : [trigger]).map(String);
-		const triggerArray = triggers.filter((t: Trigger) => wanted.includes(t.getId()));
+		const triggerArray = triggers.filter((t: Trigger) => wanted.includes(triggerId(t)));
 
 
 		if (triggerArray.length <= 0) {

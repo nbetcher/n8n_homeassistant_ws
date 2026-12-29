@@ -11,7 +11,7 @@ const { HomeAssistantWsGeneric } = require(NODES + 'HomeAssistantWsGeneric.node'
 const { HomeAssistantWsTrigger } = require(NODES + 'HomeAssistantWsTrigger.node');
 const { HomeAssistantWsGenericTrigger } = require(NODES + 'HomeAssistantWsGenericTrigger.node');
 const { credentialTest } = require(NODES + 'cred');
-const { Trigger } = require(NODES + 'model/Trigger');
+const { triggerId } = require(NODES + 'model/Trigger');
 const { getMappingColumns } = require(NODES + 'serviceMapping');
 
 Object.assign(timing, {
@@ -24,7 +24,7 @@ Object.assign(timing, {
 });
 
 const BUTTON_JSON = { platform: 'device', domain: 'button', device_id: 'device', type: 'pressed' };
-const BUTTON = Trigger.fromJSON(BUTTON_JSON);
+const BUTTON_ID = triggerId(BUTTON_JSON);
 
 const logger = { debug() {}, info() {}, warn() {}, error() {} };
 
@@ -158,7 +158,7 @@ async function runTrigger(ha, { mode = 'trigger', Node = HomeAssistantWsTrigger,
 		resource,
 		entityId: 'sensor.reader',
 		deviceId: 'device',
-		triggerId: [BUTTON.getId()],
+		triggerId: [BUTTON_ID],
 		type: 'subscribe_events',
 		hasParameters: true,
 		specifyBody: 'json',
@@ -235,7 +235,7 @@ function execute(ha, parameters, Node = HomeAssistantWs, context = {}) {
 }
 
 /** What the editor calls to fill a dropdown. */
-function loadOptions(ha, method, parameters = {}) {
+function loadOptions(ha, method, parameters = {}, filter = undefined) {
 	const action = new HomeAssistantWs().methods;
 	const methods = { ...new HomeAssistantWsTrigger().methods.loadOptions, ...action.loadOptions, ...action.listSearch };
 	return methods[method].call({
@@ -243,7 +243,7 @@ function loadOptions(ha, method, parameters = {}) {
 		getNode: () => ({ name: 'Editor', type: 'test', typeVersion: 1, parameters: {} }),
 		getCredentials: ha.credentials,
 		logger,
-	});
+	}, filter);
 }
 
 function scenario(name, test) {
@@ -653,7 +653,7 @@ describe('review: triggers', { concurrency: true }, () => {
 		ha.results['device_automation/trigger/list'] = [{ ...BUTTON_JSON, command_class: 91, property: 'scene' }];
 		await start({ resource: 'trigger' });
 		assert.deepStrictEqual(ha.received.subscribe_trigger.trigger, [
-			{ ...BUTTON_JSON, command_class: 91, property: 'scene', metadata: {} },
+			{ ...BUTTON_JSON, command_class: 91, property: 'scene' },
 		]);
 	});
 
@@ -795,14 +795,47 @@ describe('review: actions', { concurrency: true }, () => {
 		ha.results['config/device_registry/list'] = [{ id: 'dev', area_id: null, future_field: 1 }];
 		ha.results['config/entity_registry/list'] = [{ entity_id: 'light.bulb', device_id: 'dev', future_field: 2 }];
 		ha.results['config/area_registry/list'] = [{ area_id: 'kitchen', future_field: 3 }];
-		ha.results.get_config = { state: 'RUNNING', components: [], future_field: 4 };
+		ha.results.get_config = { state: 'RUNNING', components: [], future_field: 4, unit_system: { length: 'km', future_unit: 'x' } };
 		const first = async (resource, operation = 'list') => (await execute(ha, [{ resource, operation }]))[0][0].json;
 		assert.strictEqual((await first('device')).future_field, 1);
-		assert.strictEqual((await first('device')).area_id, '');
+		assert.strictEqual((await first('device')).area_id, null);
 		assert.strictEqual((await first('entity')).future_field, 2);
 		assert.strictEqual((await first('entity')).entity_type, 'light');
 		assert.strictEqual((await first('area')).future_field, 3);
 		assert.strictEqual((await first('config', 'get')).future_field, 4);
+		assert.strictEqual((await first('config', 'get')).unit_system.future_unit, 'x');
+	});
+
+	scenario('output what Home Assistant sent, not defaults', async (ha) => {
+		ha.results['config/device_registry/list'] = [{ id: 'dev', area_id: null, manufacturer: null }];
+		ha.results['config/entity_registry/list'] = [
+			{ entity_id: 'light.bulb', device_id: 'dev', area_id: null },
+			{ entity_id: 'light.lamp', device_id: 'dev' },
+			{ entity_id: 'sensor.orphan', device_id: null },
+		];
+		ha.results['config/area_registry/list'] = [{ area_id: 'kitchen', icon: null }];
+		ha.results.get_states = [{ entity_id: 'light.bulb', state: 'on', attributes: null }];
+		const list = async (resource) => (await execute(ha, [{ resource, operation: 'list' }]))[0].map((item) => item.json);
+		const [device] = await list('device');
+		assert.deepStrictEqual(device, { id: 'dev', area_id: null, manufacturer: null });
+		const [bulb, lamp, orphan] = await list('entity');
+		assert.deepStrictEqual(bulb, {
+			entity_id: 'light.bulb', device_id: 'dev', area_id: null,
+			entity_type: 'light', entity_name_id: 'bulb', device,
+		});
+		assert.notStrictEqual(bulb.device, lamp.device);
+		assert.deepStrictEqual(orphan, { entity_id: 'sensor.orphan', device_id: null, entity_type: 'sensor', entity_name_id: 'orphan' });
+		assert.deepStrictEqual(await list('area'), [{ area_id: 'kitchen', icon: null }]);
+		assert.deepStrictEqual(await list('state'), [{ entity_id: 'light.bulb', state: 'on', attributes: null }]);
+	});
+
+	scenario('survive registry rows without the fields the code reads', async (ha) => {
+		ha.results['config/device_registry/list'] = [{ id: null }];
+		ha.results['config/entity_registry/list'] = [{ entity_id: null, device_id: null }, {}];
+		const [items] = await execute(ha, [{ resource: 'entity', operation: 'list' }]);
+		assert.deepStrictEqual(items.map((item) => item.json.entity_type), ['', '']);
+		assert.strictEqual('device' in items[0].json, false);
+		await loadOptions(ha, 'load_entity_options');
 	});
 
 	scenario('accept an entity type written with a trailing dot or spaces', async (ha) => {
@@ -962,6 +995,21 @@ describe('review: editor helpers', { concurrency: true }, () => {
 			(await loadOptions(ha, 'load_trigger_options', { deviceId: 'dev' })).map((option) => option.name),
 			['turned_on (light.lamp)', 'turned_on (Door)'],
 		);
+	});
+
+	scenario('fill and search the dropdowns when registry rows lack the fields the code reads', async (ha) => {
+		ha.results['config/device_registry/list'] = [{ id: null }, { id: 'dev', name: 'Lamp' }];
+		ha.results['config/entity_registry/list'] = [{ entity_id: null }, { entity_id: 'light.lamp', name: 'Lamp' }];
+		ha.results['config/area_registry/list'] = [{ area_id: null }, { area_id: 'lamp' }];
+		ha.results['device_automation/trigger/list'] = [BUTTON_JSON, { ...BUTTON_JSON, entity_id: 'light.lamp' }];
+		for (const kind of ['entity', 'device', 'area']) {
+			assert.strictEqual((await loadOptions(ha, `load_${kind}_options`))[0].name, '', kind);
+			const { results } = await loadOptions(ha, `search_${kind}_options`, {}, 'lamp');
+			assert.strictEqual(results.length, 1, kind);
+		}
+		ha.results['config/entity_registry/list'] = [{ entity_id: 'light.lamp', name: 'Lamp' }];
+		const names = (await loadOptions(ha, 'load_trigger_options', { deviceId: 'device' })).map((option) => option.name);
+		assert.deepStrictEqual(names, ['pressed', 'pressed (Lamp)']);
 	});
 });
 

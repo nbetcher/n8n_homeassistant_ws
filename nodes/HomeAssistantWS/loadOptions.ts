@@ -1,5 +1,6 @@
 import { ILoadOptionsFunctions, INodeListSearchResult, INodePropertyOptions } from "n8n-workflow";
 import { HomeAssistant } from "./HomeAssistant";
+import { triggerId, triggerName } from "./model/Trigger";
 
 
 
@@ -110,7 +111,7 @@ export async function load_entity_options(
 				const description = [deviceName, entity.entity_id].filter(Boolean).join(': ')
 				return ({ name: entityName, value: entity.entity_id, description: description })
 			} else {
-				return ({ name: deviceName || entity.entity_id, value: entity.entity_id, description: entity.entity_id })
+				return ({ name: deviceName || entity.entity_id || '', value: entity.entity_id, description: entity.entity_id })
 			}
 		})
 	})
@@ -136,7 +137,7 @@ export async function load_device_options(
 
 		return components.map(component => {
 			const description = [component.manufacturer, component.model].filter(Boolean).join(' ')
-			return ({ name: component.name_by_user || component.name || component.id, value: component.id, description })
+			return ({ name: component.name_by_user || component.name || component.id || '', value: component.id, description })
 		})
 	})
 }
@@ -166,10 +167,12 @@ export async function load_trigger_options(
 		return triggers.map(trigger => {
 			// A device with several entities has the same trigger types for each of them. Home Assistant
 			// identifies the entity by its registry ID, or by its entity ID in older versions.
-			const entity = entities.find(e => e.id === trigger.entity_id || e.entity_id === trigger.entity_id)
+			const entity = trigger.entity_id
+				? entities.find(e => e.id === trigger.entity_id || e.entity_id === trigger.entity_id)
+				: undefined
 			const entityName = entity ? entity.name || entity.original_name || entity.entity_id : trigger.entity_id
-			const name = entityName ? `${trigger.getName()} (${entityName})` : trigger.getName()
-			return ({ name, value: trigger.getId(), description: trigger.domain ?? '' })
+			const name = entityName ? `${triggerName(trigger)} (${entityName})` : triggerName(trigger)
+			return ({ name, value: triggerId(trigger), description: trigger.domain ?? '' })
 		})
 	})
 }
@@ -190,7 +193,7 @@ export async function load_area_options(
 	const cred = await this.getCredentials('homeAssistantWsApi');
 	return new HomeAssistant(cred.protocol, cred.host, cred.apiKey, this.logger).oneShot(async assistant => {
 		const components = await assistant.get_areas()
-		return components.map(area => ({ name: area.name || area.area_id, value: area.area_id }))
+		return components.map(area => ({ name: area.name || area.area_id || '', value: area.area_id }))
 	})
 }
 
