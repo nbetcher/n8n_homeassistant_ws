@@ -25,6 +25,7 @@ const editorMethods = require(NODES + 'loadOptions');
 Object.assign(timing, {
 	handshake: 1000,
 	ready: 2000,
+	startPoll: 50,
 	settle: 100,
 	subscribe: 500,
 	pingInterval: 500,
@@ -330,6 +331,20 @@ describe('triggers', { concurrency: true }, () => {
 		const run = await start();
 		ha.running = true;
 		await assertReceivesEventsOnce(ha, run);
+	});
+
+	scenario("wait for the start with a token that is not an administrator's", async (ha, start) => {
+		// Home Assistant lets only an administrator subscribe to the event that announces its start.
+		ha.refuseWhen = (type, params) =>
+			type === 'subscribe_events' && params.event_type === 'homeassistant_started';
+		ha.running = false;
+		const starting = start();
+		await sleep(300);
+		ha.running = true;
+		const run = await starting;
+		await assertReceivesEventsOnce(ha, run);
+		assert.strictEqual(ha.connections, 1);
+		assert.deepStrictEqual(run.errors, []);
 	});
 
 	scenario('stay stopped when stopped between attempts', async (ha, start) => {

@@ -33,7 +33,9 @@ export const timing = {
 	handshake: 10000,
 	/** From opening the socket until Home Assistant has started and can be used. */
 	ready: 45000,
-	/** After Home Assistant reports that it has started, integrations may still need a moment. */
+	/** Between two looks at whether Home Assistant has started. */
+	startPoll: 1000,
+	/** After Home Assistant has started, integrations may still need a moment. */
 	settle: 10000,
 	/** Confirming a subscription. */
 	subscribe: 10000,
@@ -56,7 +58,8 @@ export class SocketConnection {
 	private readonly pending = new Map<number, PendingRequest>();
 	private readonly subscriptions = new Map<number, EventHandler>();
 	private readonly readyTimer: NodeJS.Timeout;
-	private settleTimer?: NodeJS.Timeout;
+	/** The pause between two looks at the state of Home Assistant, or the wait after it has started. */
+	private waitTimer?: NodeJS.Timeout;
 	private pingTimer?: NodeJS.Timeout;
 	private nextId = 1;
 	private failure?: Error;
@@ -190,7 +193,7 @@ export class SocketConnection {
 			this.failure ??
 			new ConnectionError(`The connection to Home Assistant was lost (code ${code})`);
 		clearTimeout(this.readyTimer);
-		clearTimeout(this.settleTimer);
+		clearTimeout(this.waitTimer);
 		clearInterval(this.pingTimer);
 		this.subscriptions.clear();
 		for (const { reject, timer } of this.pending.values()) {
@@ -266,22 +269,26 @@ export class SocketConnection {
 		}
 	}
 
-	/** Home Assistant accepts connections before it has finished starting. */
+	/**
+	 * Home Assistant accepts connections before it has finished starting.
+	 *
+	 * Its state is asked for again and again. Home Assistant also announces the start with an event,
+	 * but it lets only an administrator subscribe to that one.
+	 */
 	private async waitUntilRunning(): Promise<void> {
 		if (await this.isRunning()) {
 			return;
 		}
 		this.logger.info('Home Assistant is still starting, waiting for it');
-		await new Promise<void>((resolve, reject) => {
-			this.subscribe('subscribe_events', { event_type: 'homeassistant_started' }, () => resolve())
-				// It may have finished just before the subscription was active.
-				.then(async () => ((await this.isRunning()) ? resolve() : undefined))
-				.catch(reject);
-		});
+		do {
+			await new Promise<void>((resolve) => {
+				this.waitTimer = setTimeout(resolve, timing.startPoll);
+			});
+		} while (!(await this.isRunning()));
 		// Home Assistant has started in time. The wait that follows must not count against the limit.
 		clearTimeout(this.readyTimer);
 		await new Promise<void>((resolve) => {
-			this.settleTimer = setTimeout(resolve, timing.settle);
+			this.waitTimer = setTimeout(resolve, timing.settle);
 		});
 	}
 
