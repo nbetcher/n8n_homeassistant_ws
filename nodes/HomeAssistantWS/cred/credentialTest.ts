@@ -1,5 +1,5 @@
 import { ICredentialsDecrypted, ICredentialTestFunctions, INodeCredentialTestResult } from "n8n-workflow"
-import { HomeAssistant } from "../HomeAssistant"
+import { createClient } from "../client"
 
 export async function homeAssistantWsApiTest(
 	this: ICredentialTestFunctions,
@@ -18,9 +18,8 @@ export async function homeAssistantWsApiTest(
 		}
 	}
 	try {
-		const assistant = new HomeAssistant(credential.data.protocol, credential.data.host, credential.data.apiKey, this.logger)
 		// Home Assistant accepted the API key once the connection is ready.
-		await assistant.oneShot(a => a.waitForConnection())
+		await createClient(credential.data, this.logger, 'oneShot').oneShot((assistant) => assistant.waitForConnection())
 	} catch (error) {
 		// n8n expects the reason as a result. A thrown error would not reach the credential dialog.
 		return {

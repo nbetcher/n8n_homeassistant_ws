@@ -1,5 +1,5 @@
 import { EventEmitter } from 'events';
-import { CredentialInformation, Logger } from "n8n-workflow";
+import { Logger } from "n8n-workflow";
 
 
 import { Area } from "./model/Area";
@@ -28,11 +28,19 @@ function asList<T>(data: unknown): T[] {
 	return Array.isArray(data) ? data : [];
 }
 
-interface HomeAssistantOptions {
-	/** Seconds between attempts to reconnect. Without it, a lost connection is not restored. */
-	reconnectDelay?: unknown;
+export const DEFAULT_RECONNECT_DELAY_SECONDS = 5;
+export const DEFAULT_REQUEST_TIMEOUT_SECONDS = 30;
+
+export interface HomeAssistantSettings {
+	protocol: unknown;
+	host: unknown;
+	apiKey: unknown;
+	/** Whether a lost connection is restored. */
+	reconnect: boolean;
+	/** Seconds between attempts to reconnect. */
+	reconnectDelaySeconds?: unknown;
 	/** Seconds to wait for the result of a command. */
-	requestTimeout?: unknown;
+	requestTimeoutSeconds?: unknown;
 }
 
 /** Node.js runs a timer with a longer delay after 1 ms instead. */
@@ -93,15 +101,12 @@ export class HomeAssistant extends EventEmitter {
 
 	/** Throws a ConfigurationError when the host or protocol cannot be used. */
 	constructor(
-		protocol: CredentialInformation,
-		host: CredentialInformation,
-		private apiKey: CredentialInformation,
-		private logger: Logger,
-		private options: HomeAssistantOptions = {},
+		private readonly settings: HomeAssistantSettings,
+		private readonly logger: Logger,
 	) {
 		super();
-		this.url = websocketUrl(protocol, host);
-		this.requestTimeout = toMilliseconds(options.requestTimeout, 30);
+		this.url = websocketUrl(settings.protocol, settings.host);
+		this.requestTimeout = toMilliseconds(settings.requestTimeoutSeconds, DEFAULT_REQUEST_TIMEOUT_SECONDS);
 		this.connection = this.connect();
 	}
 
@@ -130,7 +135,7 @@ export class HomeAssistant extends EventEmitter {
 	}
 
 	private connect(): SocketConnection {
-		const connection = new SocketConnection(this.url, String(this.apiKey), this.logger);
+		const connection = new SocketConnection(this.url, String(this.settings.apiKey), this.logger);
 		connection.ready.then(() => this.onConnected(), () => {});
 		void connection.closed.then(reason => this.onClosed(reason));
 		return connection;
@@ -145,7 +150,7 @@ export class HomeAssistant extends EventEmitter {
 	}
 
 	private onClosed(reason: Error): void {
-		if (this.stopped || this.options.reconnectDelay === undefined) {
+		if (this.stopped || !this.settings.reconnect) {
 			return;
 		}
 		if (reason instanceof AuthenticationError) {
@@ -155,7 +160,7 @@ export class HomeAssistant extends EventEmitter {
 			this.emit('rejected', reason);
 			return;
 		}
-		const delay = toMilliseconds(this.options.reconnectDelay, 5);
+		const delay = toMilliseconds(this.settings.reconnectDelaySeconds, DEFAULT_RECONNECT_DELAY_SECONDS);
 		// An outage of a day is thousands of attempts. Warn about each problem once, not on every attempt.
 		if (reason.message !== this.reportedProblem) {
 			this.reportedProblem = reason.message;

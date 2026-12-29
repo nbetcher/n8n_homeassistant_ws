@@ -8,7 +8,7 @@ import {
 	INodeTypeDescription,
 } from 'n8n-workflow';
 import { MAIN } from './connectionTypes';
-import { HomeAssistant } from './HomeAssistant';
+import { withClient } from './client';
 import { forEachItem, mapResults } from './utils';
 import { credentialTest }  from './cred';
 
@@ -55,11 +55,7 @@ export class HomeAssistantWsGeneric implements INodeType {
 
 	async execute(this: IExecuteFunctions): Promise<INodeExecutionData[][]> {
 		const items = this.getInputData();
-		const cred = await this.getCredentials('homeAssistantWsApi');
-		const assistant = new HomeAssistant(cred.protocol, cred.host, cred.apiKey, this.logger, {
-			requestTimeout: cred.requestTimeout,
-		});
-		try {
+		return withClient(this, async (assistant) => {
 			const results = await forEachItem(this, items, async (i) => {
 				const { type, params } = readGenericCommand(this, (name) => this.getNodeParameter(name, i, null), i);
 				if (this.getNodeParameter('response', i, true)) {
@@ -70,8 +66,6 @@ export class HomeAssistantWsGeneric implements INodeType {
 				return [];
 			});
 			return mapResults(this, items, results);
-		} finally {
-			assistant.close();
-		}
+		});
 	}
 }

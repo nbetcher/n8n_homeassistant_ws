@@ -55,3 +55,15 @@ describe('pure functions', () => {
 		});
 	});
 });
+
+describe('node descriptions', () => {
+	it('credential defaults equal the client defaults', () => {
+		const { HomeAssistantWsApi } = require('../dist/credentials/HomeAssistantWsApi.credentials');
+		const { DEFAULT_RECONNECT_DELAY_SECONDS, DEFAULT_REQUEST_TIMEOUT_SECONDS } = require(NODES + 'HomeAssistant');
+		const field = (name) => new HomeAssistantWsApi().properties.find((property) => property.name === name).default;
+		assert.strictEqual(DEFAULT_RECONNECT_DELAY_SECONDS, 5);
+		assert.strictEqual(DEFAULT_REQUEST_TIMEOUT_SECONDS, 30);
+		assert.strictEqual(field('reconnectDelay'), DEFAULT_RECONNECT_DELAY_SECONDS);
+		assert.strictEqual(field('requestTimeout'), DEFAULT_REQUEST_TIMEOUT_SECONDS);
+	});
+});

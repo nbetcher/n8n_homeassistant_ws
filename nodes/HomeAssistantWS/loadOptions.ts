@@ -1,5 +1,5 @@
 import { ILoadOptionsFunctions, INodeListSearchResult, INodePropertyOptions } from "n8n-workflow";
-import { HomeAssistant } from "./HomeAssistant";
+import { withClient } from "./client";
 import { triggerId, triggerName } from "./model/Trigger";
 
 
@@ -33,8 +33,7 @@ export async function load_entity_type_options(
 	this: ILoadOptionsFunctions,
 ): Promise<INodePropertyOptions[]> {
 
-	const cred = await this.getCredentials('homeAssistantWsApi');
-	return new HomeAssistant(cred.protocol, cred.host, cred.apiKey, this.logger).oneShot(async assistant => {
+	return withClient(this, async (assistant) => {
 		const domains = await assistant.get_entity_domains()
 		return domains.map(domain => ({ name: domain, value: domain }))
 	})
@@ -57,8 +56,7 @@ export async function load_service_options(
 		return [];
 	}
 
-	const cred = await this.getCredentials('homeAssistantWsApi');
-	return new HomeAssistant(cred.protocol, cred.host, cred.apiKey, this.logger).oneShot(async assistant => {
+	return withClient(this, async (assistant) => {
 		const services = await assistant.get_service_actions(domain)
 
 		// Scripts and other services created by the user often have no name.
@@ -78,8 +76,7 @@ export async function load_service_domain_options(
 	this: ILoadOptionsFunctions,
 ): Promise<INodePropertyOptions[]> {
 
-	const cred = await this.getCredentials('homeAssistantWsApi');
-	return new HomeAssistant(cred.protocol, cred.host, cred.apiKey, this.logger).oneShot(async assistant => {
+	return withClient(this, async (assistant) => {
 		const services = await assistant.get_service_domains()
 
 		return services.map(service => ({ name: service, value: service }))
@@ -98,8 +95,7 @@ export async function search_service_domain_options(
 export async function load_entity_options(
 	this: ILoadOptionsFunctions,
 ): Promise<INodePropertyOptions[]> {
-	const cred = await this.getCredentials('homeAssistantWsApi');
-	return new HomeAssistant(cred.protocol, cred.host, cred.apiKey, this.logger).oneShot(async assistant => {
+	return withClient(this, async (assistant) => {
 		const entities = await assistant.get_all_entities()
 
 		return entities.map(entity => {
@@ -131,8 +127,7 @@ export async function load_device_options(
 	this: ILoadOptionsFunctions,
 ): Promise<INodePropertyOptions[]> {
 
-	const cred = await this.getCredentials('homeAssistantWsApi');
-	return new HomeAssistant(cred.protocol, cred.host, cred.apiKey, this.logger).oneShot(async assistant => {
+	return withClient(this, async (assistant) => {
 		const components = await assistant.get_all_devices()
 
 		return components.map(component => {
@@ -160,8 +155,7 @@ export async function load_trigger_options(
 		return Promise.resolve([]);
 	}
 
-	const cred = await this.getCredentials('homeAssistantWsApi');
-	return new HomeAssistant(cred.protocol, cred.host, cred.apiKey, this.logger).oneShot(async assistant => {
+	return withClient(this, async (assistant) => {
 		const triggers = await assistant.get_triggers_for_device(deviceId as string)
 		const entities = triggers.some(trigger => trigger.entity_id) ? await assistant.get_all_entities() : []
 		return triggers.map(trigger => {
@@ -190,8 +184,7 @@ export async function load_area_options(
 	this: ILoadOptionsFunctions,
 ): Promise<INodePropertyOptions[]> {
 
-	const cred = await this.getCredentials('homeAssistantWsApi');
-	return new HomeAssistant(cred.protocol, cred.host, cred.apiKey, this.logger).oneShot(async assistant => {
+	return withClient(this, async (assistant) => {
 		const components = await assistant.get_areas()
 		return components.map(area => ({ name: area.name || area.area_id || '', value: area.area_id }))
 	})

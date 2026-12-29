@@ -8,7 +8,7 @@ import {
 	NodeOperationError,
 } from 'n8n-workflow';
 import { MAIN } from './connectionTypes';
-import { HomeAssistant } from './HomeAssistant';
+import { withClient } from './client';
 import { load_area_options, load_device_options, load_entity_options, load_entity_type_options, load_service_domain_options, load_service_options, search_area_options, search_device_options, search_entity_options, search_entity_type_options, search_service_domain_options, search_service_options, search_trigger_options } from './loadOptions';
 import { areaFields, areaOperations, executeAreaOperation } from './operations/AreaOperations';
 import { categoryFields, categoryOperations, executeCategoryOperations } from './operations/CategoryOperations';
@@ -148,50 +148,29 @@ export class HomeAssistantWs implements INodeType {
 
 		const items = this.getInputData();
 
-		const cred = await this.getCredentials('homeAssistantWsApi');
-		const assistant = new HomeAssistant(cred.protocol, cred.host, cred.apiKey, this.logger, {
-			requestTimeout: cred.requestTimeout,
-		})
+		return withClient(this, async (assistant) => {
+			const resource = this.getNodeParameter('resource', 0); // all resources are the same
 
-		let resultData: INodeExecutionData[][] = [];
-
-		const resource = this.getNodeParameter('resource', 0); // all resources are the same
-
-
-		try {
 			switch (resource) {
 				case 'area':
-					resultData = await executeAreaOperation(this, assistant, items);
-					break;
+					return executeAreaOperation(this, assistant, items);
 				case 'entity':
-					resultData = await executeEntityOperation(this, assistant, items);
-					break;
+					return executeEntityOperation(this, assistant, items);
 				case 'device':
-					resultData = await executeDeviceOperation(this, assistant, items);
-					break;
+					return executeDeviceOperation(this, assistant, items);
 				case 'category':
-					resultData = await executeCategoryOperations(this, assistant, items);
-					break;
+					return executeCategoryOperations(this, assistant, items);
 				case 'config':
-					resultData = await executeConfigOperations(this, assistant, items);
-					break;
+					return executeConfigOperations(this, assistant, items);
 				case 'state':
-					resultData = await executeStateOperation(this, assistant, items);
-					break;
+					return executeStateOperation(this, assistant, items);
 				case 'serviceAction':
-					resultData = await executeServiceActionOperation(this, assistant, items);
-					break;
+					return executeServiceActionOperation(this, assistant, items);
 				case 'logbook':
-					resultData = await executeLogbookOperation(this, assistant, items);
-					break;
+					return executeLogbookOperation(this, assistant, items);
 				default:
 					throw new NodeOperationError(this.getNode(), `Unknown resource: ${resource}`);
 			}
-		} finally {
-			assistant.close();
-		}
-
-		return resultData;
-
+		});
 	}
 }

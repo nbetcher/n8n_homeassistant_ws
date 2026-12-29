@@ -1,5 +1,5 @@
 import { ILoadOptionsFunctions, INodePropertyOptions, ResourceMapperField, ResourceMapperFields } from "n8n-workflow";
-import { HomeAssistant } from "./HomeAssistant";
+import { withClient } from "./client";
 
 /**
  * The ways to say what a service acts on. Home Assistant accepts them next to the fields of the
@@ -33,35 +33,33 @@ export async function getMappingColumns(
 		}
 		);
 	} else {
-		const cred = await this.getCredentials('homeAssistantWsApi');
+		return withClient(this, async (assistant) => {
+			const service = await assistant.get_service_action(serviceDomainId, serviceId);
 
-		const assistant = new HomeAssistant(cred.protocol, cred.host, cred.apiKey, this.logger)
-
-		const service = await assistant.oneShot(a => a.get_service_action(serviceDomainId, serviceId));
-
-		if (!service) {
-			return Promise.resolve({
-				fields: [],
-				emptyFieldsNotice: 'Service not found',
-			})
-		} else {
-			if (service.target !== undefined && service.target !== null) {
-				for (const id of TARGET_FIELDS) {
-					fields.push({
-						id,
-						displayName: TARGET_NAMES[id],
-						type: 'string',
-						defaultMatch: true,
-						// Any one of them will do, so none can be required.
-						required: false,
-						display: true,
-					});
+			if (!service) {
+				return Promise.resolve({
+					fields: [],
+					emptyFieldsNotice: 'Service not found',
+				})
+			} else {
+				if (service.target !== undefined && service.target !== null) {
+					for (const id of TARGET_FIELDS) {
+						fields.push({
+							id,
+							displayName: TARGET_NAMES[id],
+							type: 'string',
+							defaultMatch: true,
+							// Any one of them will do, so none can be required.
+							required: false,
+							display: true,
+						});
+					}
 				}
-			}
 
-			addFields(fields, service.fields);
-		}
-		return { fields };
+				addFields(fields, service.fields);
+			}
+			return { fields };
+		});
 	}
 }
 

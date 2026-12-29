@@ -2,6 +2,7 @@
 const assert = require('node:assert');
 const { describe, it } = require('node:test');
 const { setTimeout: sleep } = require('node:timers/promises');
+const { NodeOperationError } = require('n8n-workflow');
 const { WebSocketServer } = require('ws');
 
 const NODES = '../dist/nodes/HomeAssistantWS/';
@@ -1035,5 +1036,37 @@ describe('fixes: harness', { concurrency: true }, () => {
 		}]);
 		assert.strictEqual(ha.received.call_service.domain, 'light');
 		assert.strictEqual(ha.received.call_service.service, 'turn_on');
+	});
+});
+
+describe('fixes: client', { concurrency: true }, () => {
+	scenario('editor dropdowns give up after the request timeout of the credential', async (ha) => {
+		ha.ignore.add('config/area_registry/list');
+		const waited = Promise.race([
+			loadOptions(ha, 'load_area_options'),
+			sleep(3000).then(() => { throw new Error('still waiting after 3 s'); }),
+		]);
+		await assert.rejects(waited, /did not answer "config\/area_registry\/list" within 1 s/);
+		await eventually(() => ha.clients.size === 0, 'close', 1000);
+	});
+
+	scenario('action nodes report an unusable host as a node error, without connecting', async (ha) => {
+		const credentials = async () => ({ ...(await ha.credentials()), host: `http://127.0.0.1:${ha.port}` });
+		for (const [Node, parameters] of [[HomeAssistantWs, { resource: 'area', operation: 'list' }], [HomeAssistantWsGeneric, { type: 'echo' }]]) {
+			await assert.rejects(execute(ha, [parameters], Node, { getCredentials: credentials }), (error) => {
+				assert.ok(error instanceof NodeOperationError);
+				assert.match(error.message, /scheme/);
+				return true;
+			});
+		}
+		assert.strictEqual(ha.attempts, 0);
+	});
+
+	scenario('a credential saved before the timing settings existed still reconnects', async (ha, start) => {
+		const credentials = async () => ({ ...(await ha.credentials()), protocol: undefined, reconnectDelay: undefined, requestTimeout: undefined });
+		const run = await start({ credentials });
+		ha.dropClients();
+		await eventually(() => ha.connections === 2, 'second connection');
+		await assertReceivesEventsOnce(ha, run);
 	});
 });
