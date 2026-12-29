@@ -163,6 +163,7 @@ Tested with Node 24 and the n8n-workflow version in `package-lock.json`, and loa
   * A device trigger that is missing when the trigger connects or reconnects stops it with an error naming it.
   * A blank Category Scope is an error.
   * Editor dropdowns honour Request Timeout.
+  * Listing areas, devices, entities or states, and reading the config, asks Home Assistant once per execution, not once per input item. With Continue On Fail on, a failed request gives every item the same error.
   * Map Automatically is switched off for the service field mapper. This node never read it.
   * An active trigger keeps retrying when Home Assistant refuses a command during connection setup, or the setup fails unexpectedly, and does not repeat the same warning on every attempt. Before, activation failed.
 * 1.0.6: Secure WebSockets (`wss`)
