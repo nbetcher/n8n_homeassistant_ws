@@ -246,7 +246,7 @@ describe('what a failed socket is reported as', () => {
 	});
 });
 
-describe('a session', () => {
+describe('a session', { concurrency: true }, () => {
 	it('hands its timing to its connections', async () => {
 		const ha = await FakeHomeAssistant.start();
 		ha.ignore.add('auth');
@@ -280,7 +280,7 @@ describe('a session', () => {
 	});
 });
 
-describe('a session that keeps a subscription', () => {
+describe('a session that keeps a subscription', { concurrency: true }, () => {
 	it('subscribes on the first connection and again on every later one', async () => {
 		const ha = await FakeHomeAssistant.start();
 		const session = sessionWith(ha);
