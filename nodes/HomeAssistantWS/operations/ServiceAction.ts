@@ -7,7 +7,45 @@ import {
 } from 'n8n-workflow';
 import { HomeAssistant } from '../HomeAssistant';
 import { TARGET_FIELDS } from '../serviceMapping';
-import { forEachItem, mapResults } from '../utils';
+import { forEachItem, mapResults, once, ownCopy } from '../utils';
+
+function serviceDomain(settings: {
+	operation: string;
+	description: string;
+	required?: boolean;
+}): INodeProperties {
+	return {
+		displayName: 'Service Domain ID',
+		name: 'serviceDomainId',
+		type: 'resourceLocator',
+		required: settings.required,
+		description: settings.description,
+		default: { mode: 'list', value: '' },
+		modes: [
+			{
+				displayName: 'From List',
+				name: 'list',
+				type: 'list',
+				typeOptions: {
+					searchable: true,
+					searchListMethod: 'search_service_domain_options',
+				},
+			},
+			{
+				displayName: 'By ID',
+				name: 'name',
+				type: 'string',
+				placeholder: 'light',
+			},
+		],
+		displayOptions: {
+			show: {
+				resource: ['serviceAction'],
+				operation: [settings.operation],
+			},
+		},
+	};
+}
 
 export const serviceActionOperations: INodeProperties[] = [
 	{
@@ -34,40 +72,21 @@ export const serviceActionOperations: INodeProperties[] = [
 		},
 		noDataExpression: true,
 	},
-	{
-		displayName: 'Service Domain ID',
-		name: 'serviceDomainId',
-		type: 'resourceLocator',
+	// The domain is a filter when listing and a must when executing, so it is declared once for each.
+	serviceDomain({
+		operation: 'list',
+		description: 'Only the service actions of this domain, such as light. Leave empty for all.',
+	}),
+	serviceDomain({
+		operation: 'execute',
+		required: true,
 		description: 'The domain of the service action, such as light',
-		default: { mode: 'list', value: '' },
-		modes: [
-			{
-				displayName: 'From List',
-				name: 'list',
-				type: 'list',
-				typeOptions: {
-					searchable: true,
-					searchListMethod: 'search_service_domain_options',
-				},
-			},
-			{
-				displayName: 'By ID',
-				name: 'name',
-				type: 'string',
-				placeholder: 'light',
-			},
-		],
-		displayOptions: {
-			show: {
-				resource: ['serviceAction'],
-				operation: ['execute', 'list'],
-			},
-		},
-	},
+	}),
 	{
 		displayName: 'Service ID',
 		name: 'serviceId',
 		type: 'resourceLocator',
+		required: true,
 		description: 'The ID of the service to execute',
 		default: { mode: 'list', value: '' },
 		modes: [
@@ -159,17 +178,21 @@ export async function executeServiceActionOperation(
 	const operation = t.getNodeParameter('operation', 0) as string; // all operations are the same
 
 	switch (operation) {
-		case 'list':
+		case 'list': {
+			// The answer holds every service of every domain. One request serves all items.
+			const load = once(() => assistant.get_service_actions());
 			return mapResults(
 				t,
 				items,
 				await forEachItem(t, items, async (i) => {
-					const serviceDomain = t.getNodeParameter('serviceDomainId', i, '', {
-						extractValue: true,
-					}) as string;
-					return (await assistant.get_service_actions(serviceDomain)) as any[];
+					const domain = String(
+						t.getNodeParameter('serviceDomainId', i, '', { extractValue: true }) ?? '',
+					).trim();
+					const matching = (await load()).filter((action) => !domain || action.domain === domain);
+					return ownCopy(matching as IDataObject[], i);
 				}),
 			);
+		}
 		case 'execute':
 			return mapResults(
 				t,
@@ -207,10 +230,13 @@ async function executeServiceAction(
 	) as IDataObject;
 
 	const serviceData: IDataObject = {};
-	for (let f in serviceAttributeFields) {
-		const value = serviceAttributeFields[f];
+	for (const [f, value] of Object.entries(serviceAttributeFields ?? {})) {
 		// A field that was added but left unset. Home Assistant rejects null for most fields.
 		if (value === null || value === undefined) {
+			continue;
+		}
+		// A target that was added and cleared again means no such target, not the target "".
+		if (TARGET_FIELDS.includes(f) && typeof value === 'string' && !value.trim()) {
 			continue;
 		}
 		// Home Assistant splits "light.a, light.b" itself, but not the other kinds of target.

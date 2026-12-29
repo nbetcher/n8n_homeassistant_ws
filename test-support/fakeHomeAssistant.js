@@ -37,6 +37,8 @@ class FakeHomeAssistant {
 	drop = new Set();
 	/** The parameters of the last command of each type. */
 	received = {};
+	/** The last command received, with its ID. */
+	lastCommand = undefined;
 	/** How many commands of each type were received. */
 	counts = {};
 	/** Refuses the commands this returns true for. */
@@ -83,6 +85,7 @@ class FakeHomeAssistant {
 			const reply = (message) =>
 				this.latency ? setTimeout(send, this.latency, message) : send(message);
 			this.received[type] = params;
+			this.lastCommand = { type, id, params };
 			this.counts[type] = (this.counts[type] ?? 0) + 1;
 			if (client.silent || this.ignore.has(type)) return;
 			if (this.drop.has(type)) return client.terminate();

@@ -23,10 +23,12 @@ const TARGET_NAMES: Record<string, string> = {
 export async function getMappingColumns(
 	this: ILoadOptionsFunctions,
 ): Promise<ResourceMapperFields> {
-	const serviceDomainId = this.getNodeParameter('serviceDomainId', null, {
-		extractValue: true,
-	}) as string;
-	const serviceId = this.getNodeParameter('serviceId', null, { extractValue: true }) as string;
+	const serviceDomainId = String(
+		this.getNodeParameter('serviceDomainId', null, { extractValue: true }) ?? '',
+	).trim();
+	const serviceId = String(
+		this.getNodeParameter('serviceId', null, { extractValue: true }) ?? '',
+	).trim();
 
 	const fields: ResourceMapperField[] = [];
 

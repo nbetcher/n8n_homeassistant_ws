@@ -3,12 +3,13 @@
 const assert = require('node:assert');
 const { describe, it } = require('node:test');
 
-const { FakeHomeAssistant } = require('../test-support/fakeHomeAssistant');
+const { FakeHomeAssistant, eventually } = require('../test-support/fakeHomeAssistant');
 const { callEditorMethod, executeNode, startTriggerNode } = require('../test-support/n8n');
 
 const NODES = '../dist/nodes/HomeAssistantWS/';
 const { HomeAssistantWs } = require(NODES + 'HomeAssistantWs.node');
 const { HomeAssistantWsTrigger } = require(NODES + 'HomeAssistantWsTrigger.node');
+const { HomeAssistantWsGenericTrigger } = require(NODES + 'HomeAssistantWsGenericTrigger.node');
 const { triggerId } = require(NODES + 'model/Trigger');
 
 function inN8n(name, test) {
@@ -255,4 +256,212 @@ describe('in n8n: the credential', { concurrency: true }, () => {
 			assert.strictEqual(ha.attempts, 0);
 		});
 	}
+});
+
+const SERVICES = {
+	light: { turn_on: { name: 'Turn on', fields: {}, target: {} } },
+	switch: { turn_on: { name: 'Turn on', fields: {} } },
+};
+
+describe('in n8n: IDs with blanks around them', { concurrency: true }, () => {
+	inN8n('a service domain with a blank after it lists the services of that domain', async (ha) => {
+		ha.results.get_services = SERVICES;
+		const parameters = {
+			resource: 'serviceAction',
+			operation: 'list',
+			serviceDomainId: byId('light '),
+		};
+
+		const output = await executeNode(HomeAssistantWs, parameters, { ha });
+
+		assert.deepStrictEqual(
+			output.map(({ json }) => `${json.domain}.${json.id}`),
+			['light.turn_on'],
+		);
+	});
+
+	inN8n('the fields of a service are found when its IDs have blanks around them', async (ha) => {
+		ha.results.get_services = SERVICES;
+		const parameters = {
+			resource: 'serviceAction',
+			operation: 'execute',
+			serviceDomainId: byId(' light'),
+			serviceId: byId('turn_on '),
+		};
+
+		const { fields } = await callEditorMethod(
+			HomeAssistantWs,
+			'resourceMapping',
+			'getMappingColumns',
+			parameters,
+			{ ha },
+		);
+
+		assert.ok(fields.some((field) => field.id === 'entity_id'));
+	});
+
+	inN8n('a category scope is sent without the blanks around it', async (ha) => {
+		const parameters = { resource: 'category', operation: 'list', categoryScope: ' automation ' };
+
+		await executeNode(HomeAssistantWs, parameters, { ha });
+
+		assert.deepStrictEqual(ha.received['config/category_registry/list'], { scope: 'automation' });
+	});
+
+	inN8n('a state trigger matches its entity when the ID has blanks around it', async (ha) => {
+		const run = await startTriggerNode(
+			HomeAssistantWsTrigger,
+			{ resource: 'state', entityId: ' sensor.reader ' },
+			{ ha },
+		);
+		try {
+			await eventually(() => ha.subscribed, 'subscription');
+			ha.fire('state_changed', { entity_id: 'sensor.reader' });
+			ha.fire('state_changed', { entity_id: 'sensor.other' });
+			await eventually(() => run.emitted.length > 0, 'the event');
+			assert.strictEqual(run.emitted.length, 1);
+		} finally {
+			await run.stop();
+		}
+	});
+
+	inN8n('a device trigger is found when its ID has blanks around it', async (ha) => {
+		const parameters = {
+			resource: 'trigger',
+			deviceId: ' device ',
+			triggerId: [` ${triggerId(BUTTON)} `],
+		};
+
+		const run = await startTriggerNode(HomeAssistantWsTrigger, parameters, { ha });
+		await run.stop();
+
+		assert.deepStrictEqual(ha.received['device_automation/trigger/list'], { device_id: 'device' });
+		assert.strictEqual(ha.counts.subscribe_trigger, 1);
+	});
+});
+
+describe('in n8n: blank and single values', { concurrency: true }, () => {
+	inN8n('a target field that was added and cleared is not sent', async (ha) => {
+		const parameters = serviceCall({ entity_id: '', area_id: 'kitchen', message: '' }, [
+			mapperField('entity_id', 'string'),
+			mapperField('area_id', 'string'),
+			mapperField('message', 'string'),
+		]);
+
+		await executeNode(HomeAssistantWs, parameters, { ha });
+
+		// A blank target means no such target. A blank in any other field is a value.
+		assert.deepStrictEqual(ha.received.call_service.service_data, {
+			area_id: 'kitchen',
+			message: '',
+		});
+	});
+
+	inN8n('a single logbook ID from an expression is sent as a list', async (ha) => {
+		const parameters = {
+			resource: 'logbook',
+			operation: 'read',
+			startTime: '2026-01-01T00:00:00Z',
+			additionalFields: {
+				entityIds: '={{ "sensor.reader" }}',
+				deviceIds: '={{ "one, two" }}',
+			},
+		};
+
+		await executeNode(HomeAssistantWs, parameters, { ha });
+
+		assert.deepStrictEqual(ha.received['logbook/get_events'].entity_ids, ['sensor.reader']);
+		assert.deepStrictEqual(ha.received['logbook/get_events'].device_ids, ['one', 'two']);
+	});
+});
+
+describe('in n8n: requests per execution', { concurrency: true }, () => {
+	inN8n(
+		'listing services asks Home Assistant once, however many input items there are',
+		async (ha) => {
+			ha.results.get_services = SERVICES;
+			const parameters = {
+				resource: 'serviceAction',
+				operation: 'list',
+				serviceDomainId: { __rl: true, mode: 'name', value: '={{ $json.domain }}' },
+			};
+			const items = [
+				{ json: { domain: 'light' } },
+				{ json: { domain: 'switch' } },
+				{ json: { domain: '' } },
+			];
+
+			const output = await executeNode(HomeAssistantWs, parameters, { ha, items });
+
+			assert.strictEqual(ha.counts.get_services, 1);
+			assert.deepStrictEqual(
+				output.map(({ json, pairedItem }) => `${pairedItem.item}: ${json.domain}.${json.id}`),
+				['0: light.turn_on', '1: switch.turn_on', '2: light.turn_on', '2: switch.turn_on'],
+			);
+			// Items must not share objects.
+			assert.notStrictEqual(output[0].json, output[2].json);
+		},
+	);
+});
+
+describe('in n8n: events that are not one object', { concurrency: true }, () => {
+	async function received(ha, event) {
+		const run = await startTriggerNode(
+			HomeAssistantWsGenericTrigger,
+			{ type: 'config_entries/subscribe' },
+			{ ha },
+		);
+		try {
+			await eventually(() => ha.counts['config_entries/subscribe'] === 1, 'subscription');
+			const [client] = ha.clients;
+			const { id } = ha.lastCommand;
+			client.send(JSON.stringify({ type: 'event', id, event }));
+			await eventually(() => run.emitted.length > 0, 'the event');
+			return run.emitted.map(({ json }) => json);
+		} finally {
+			await run.stop();
+		}
+	}
+
+	inN8n('a list event becomes one item for each entry', async (ha) => {
+		const entries = [
+			{ type: null, entry: { entry_id: 'a' } },
+			{ type: 'added', entry: { entry_id: 'b' } },
+		];
+
+		assert.deepStrictEqual(await received(ha, entries), entries);
+	});
+
+	inN8n('an event that is a plain value is put under result', async (ha) => {
+		assert.deepStrictEqual(await received(ha, 5), [{ result: 5 }]);
+	});
+});
+
+describe('in n8n: entity lists', { concurrency: true }, () => {
+	inN8n('an entity that is not in the registry is offered from its state', async (ha) => {
+		ha.results['config/entity_registry/list'] = [{ entity_id: 'light.desk', name: 'Desk' }];
+		ha.results['config/device_registry/list'] = [];
+		ha.results.get_states = [
+			{ entity_id: 'light.desk', attributes: { friendly_name: 'Desk lamp' } },
+			{ entity_id: 'sensor.template_only', attributes: { friendly_name: 'Template Only' } },
+			{ entity_id: 'sun.sun', attributes: {} },
+		];
+
+		const options = await callEditorMethod(
+			HomeAssistantWsTrigger,
+			'loadOptions',
+			'load_entity_options',
+			{ resource: 'state' },
+			{ ha },
+		);
+
+		assert.deepStrictEqual(
+			options.map(({ name, value }) => [name, value]),
+			[
+				['Desk', 'light.desk'],
+				['Template Only', 'sensor.template_only'],
+				['sun.sun', 'sun.sun'],
+			],
+		);
+	});
 });

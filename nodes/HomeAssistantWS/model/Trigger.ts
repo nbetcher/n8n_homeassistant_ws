@@ -38,8 +38,8 @@ export function selectTriggers(
 	// An expression can supply a single ID as text, and text.includes() would match parts of it.
 	const wanted = [selected]
 		.flat()
-		.map((id) => String(id ?? ''))
-		.filter((id) => id.trim());
+		.map((id) => String(id ?? '').trim())
+		.filter(Boolean);
 	const ids = new Set(listed.map(triggerId));
 	return {
 		triggers: listed.filter((trigger) => wanted.includes(triggerId(trigger))),

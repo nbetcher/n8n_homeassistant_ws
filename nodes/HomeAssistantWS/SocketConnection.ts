@@ -229,7 +229,8 @@ export class SocketConnection {
 				this.fail(new AccessError(`Home Assistant rejected the API key: ${message.message}`));
 				break;
 			case 'event':
-				if (message.event !== null && typeof message.event === 'object') {
+				// Most events are an object. Some subscriptions send a list, and a plain value is possible.
+				if (message.event !== null && message.event !== undefined) {
 					this.dispatch(message.id, message.event);
 				}
 				break;

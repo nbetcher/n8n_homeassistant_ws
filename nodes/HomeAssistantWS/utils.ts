@@ -79,3 +79,16 @@ export function once<T>(load: () => Promise<T>): () => Promise<T> {
 	let loading: Promise<T> | undefined;
 	return () => (loading ??= load());
 }
+
+/**
+ * The items for what Home Assistant sent, be it a result or an event: each object is an item, also
+ * each object of a list, and anything else is put under "result". n8n needs every item to be an object.
+ */
+export function resultItems(result: unknown): IDataObject[] {
+	const values = Array.isArray(result) ? result : [result];
+	return values.map((value) =>
+		value !== null && typeof value === 'object' && !Array.isArray(value)
+			? (value as IDataObject)
+			: { result: value },
+	);
+}

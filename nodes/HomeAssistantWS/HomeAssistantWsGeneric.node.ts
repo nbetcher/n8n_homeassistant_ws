@@ -1,5 +1,4 @@
 import {
-	IDataObject,
 	IExecuteFunctions,
 	INodeExecutionData,
 	INodeType,
@@ -7,19 +6,10 @@ import {
 } from 'n8n-workflow';
 import { MAIN } from './connectionTypes';
 import { withClient } from './client';
-import { forEachItem, mapResults } from './utils';
+import { forEachItem, mapResults, resultItems } from './utils';
 import { credentialTest } from './cred';
 
 import { genericNodeProperties, readGenericCommand } from './operations/GenericProperties';
-
-function resultItems(result: unknown): IDataObject[] {
-	const values = Array.isArray(result) ? result : [result];
-	return values.map((value) =>
-		value !== null && typeof value === 'object' && !Array.isArray(value)
-			? value
-			: { result: value },
-	);
-}
 
 export class HomeAssistantWsGeneric implements INodeType {
 	description: INodeTypeDescription = {

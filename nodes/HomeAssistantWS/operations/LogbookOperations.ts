@@ -36,6 +36,7 @@ export const logbookFields: INodeProperties[] = [
 		displayName: 'Start Time',
 		name: 'startTime',
 		type: 'dateTime',
+		required: true,
 		description:
 			'Start of the period. A time without a zone is read in the time zone of the workflow.',
 		default: '',
@@ -76,6 +77,7 @@ export const logbookFields: INodeProperties[] = [
 				default: [],
 				typeOptions: {
 					loadOptionsMethod: 'load_device_options',
+					allowArbitraryValues: true,
 				},
 			},
 			// entity ids
@@ -88,6 +90,7 @@ export const logbookFields: INodeProperties[] = [
 				default: [],
 				typeOptions: {
 					loadOptionsMethod: 'load_entity_options',
+					allowArbitraryValues: true,
 				},
 			},
 			// context id
@@ -124,8 +127,8 @@ export async function executeLogbookOperation(
 						t.getNodeParameter('additionalFields.endTime', i, null),
 						timeZone,
 					);
-					const deviceIds = t.getNodeParameter('additionalFields.deviceIds', i, null);
-					const entityIds = t.getNodeParameter('additionalFields.entityIds', i, null);
+					const deviceIds = idList(t.getNodeParameter('additionalFields.deviceIds', i, null));
+					const entityIds = idList(t.getNodeParameter('additionalFields.entityIds', i, null));
 					const contextId = t.getNodeParameter('additionalFields.contextId', i, null);
 
 					return (await assistant.get_logbook({
@@ -140,6 +143,17 @@ export async function executeLogbookOperation(
 		default:
 			throw new NodeOperationError(t.getNode(), `Unknown operation: ${operation}`);
 	}
+}
+
+/**
+ * Home Assistant wants a list of IDs. An expression can supply one ID, or several separated by commas,
+ * as text. Nothing selected means no filter.
+ */
+export function idList(value: unknown): string[] | undefined {
+	const ids = (typeof value === 'string' ? value.split(',') : [value].flat())
+		.map((id) => String(id ?? '').trim())
+		.filter(Boolean);
+	return ids.length > 0 ? ids : undefined;
 }
 
 /**

@@ -59,8 +59,8 @@ export async function executeCategoryOperations(
 				t,
 				items,
 				await forEachItem(t, items, (i) => {
-					const scope = t.getNodeParameter('categoryScope', i) as string;
-					if (!scope?.trim()) {
+					const scope = String(t.getNodeParameter('categoryScope', i) ?? '').trim();
+					if (!scope) {
 						throw new NodeOperationError(t.getNode(), 'Category Scope is required', {
 							itemIndex: i,
 						});

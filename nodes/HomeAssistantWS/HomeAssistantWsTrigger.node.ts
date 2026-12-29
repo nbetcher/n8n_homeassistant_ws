@@ -61,6 +61,7 @@ export class HomeAssistantWsTrigger implements INodeType {
 
 				typeOptions: {
 					loadOptionsMethod: 'load_entity_options',
+					allowArbitraryValues: true,
 				},
 			},
 
@@ -68,6 +69,7 @@ export class HomeAssistantWsTrigger implements INodeType {
 				displayName: 'Device Name or ID',
 				name: 'deviceId',
 				type: 'options',
+				required: true,
 				description:
 					'Choose from the list, or specify an ID using an <a href="https://docs.n8n.io/code/expressions/">expression</a>',
 				default: '',
@@ -79,12 +81,14 @@ export class HomeAssistantWsTrigger implements INodeType {
 
 				typeOptions: {
 					loadOptionsMethod: 'load_device_options',
+					allowArbitraryValues: true,
 				},
 			},
 			{
 				displayName: 'Trigger Names or IDs',
 				name: 'triggerId',
 				type: 'multiOptions',
+				required: true,
 				description:
 					'Choose from the list, or specify IDs using an <a href="https://docs.n8n.io/code/expressions/">expression</a>',
 				default: [],
@@ -97,6 +101,7 @@ export class HomeAssistantWsTrigger implements INodeType {
 				typeOptions: {
 					loadOptionsDependsOn: ['deviceId'],
 					loadOptionsMethod: 'load_trigger_options',
+					allowArbitraryValues: true,
 				},
 			},
 			{
@@ -157,9 +162,9 @@ export class HomeAssistantWsTrigger implements INodeType {
 
 			switch (resource) {
 				case 'state': {
-					const entityId = this.getNodeParameter('entityId', null, {});
+					const entityId = String(this.getNodeParameter('entityId', null, {}) ?? '').trim();
 					await assistant.subscribe_events('state_changed', (event) => {
-						const changedId = event.data?.entity_id;
+						const changedId = event?.data?.entity_id;
 						if (typeof changedId === 'string' && (!entityId || changedId === entityId)) {
 							onEvent(event);
 						}
@@ -168,11 +173,11 @@ export class HomeAssistantWsTrigger implements INodeType {
 				}
 				case 'trigger': {
 					const triggerId = this.getNodeParameter('triggerId', null, {});
-					const deviceId = this.getNodeParameter('deviceId', null, {});
+					const deviceId = String(this.getNodeParameter('deviceId', null, {}) ?? '').trim();
 					// Asking for ".value" makes n8n convert each setting to the type of its field.
 					const settings = this.getNodeParameter('triggerSettings.value', {}) ?? {};
 					await assistant.subscribe_trigger(
-						deviceId as string,
+						deviceId,
 						triggerId as string[],
 						onEvent,
 						settings as Record<string, unknown>,

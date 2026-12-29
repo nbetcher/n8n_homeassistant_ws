@@ -244,15 +244,9 @@ export class HomeAssistant extends EventEmitter {
 	}
 
 	get_service_domains(): Promise<string[]> {
-		const promise = this.send_with_single_response('get_services', (data: any) => {
-			const options: string[] = [];
-			for (let k in data) {
-				options.push(k);
-			}
-			return Promise.resolve(options);
-		});
-
-		return promise;
+		return this.send_with_single_response('get_services', (data: any) =>
+			Promise.resolve(Object.keys(data ?? {})),
+		);
 	}
 
 	/** All entities of the registry, each with the device it belongs to. */
@@ -455,31 +449,27 @@ export class HomeAssistant extends EventEmitter {
 		return this.sendCommand('call_service', params);
 	}
 
-	get_service_action(domain: string, service: string): Promise<ServiceAction | undefined> {
-		return this.get_service_actions(domain).then((calls) => {
-			const call = calls.find((c) => c.id == service);
-			return Promise.resolve(call);
-		});
+	/** The service with that ID in that domain. Blanks around either are ignored. */
+	async get_service_action(domain: string, service: string): Promise<ServiceAction | undefined> {
+		const id = service.trim();
+		return (await this.get_service_actions(domain)).find((action) => action.id === id);
 	}
 
+	/** The services of one domain, or of every domain when none is given. Each carries its ID and domain. */
 	get_service_actions(domain?: string): Promise<ServiceAction[]> {
-		const services = this.send_with_single_response('get_services', (services: any) => {
-			const options: any[] = [];
-			for (let k in services) {
-				if (!domain || domain.trim() === '' || k == domain) {
-					for (let s in services[k]) {
-						const serviceDef = services[k][s];
-						serviceDef['id'] = s;
-						serviceDef['domain'] = k;
-						options.push(serviceDef);
-					}
+		const wanted = domain?.trim();
+		return this.send_with_single_response('get_services', (services: any) => {
+			const actions: ServiceAction[] = [];
+			for (const [serviceDomain, definitions] of Object.entries<any>(services ?? {})) {
+				if (wanted && serviceDomain !== wanted) {
+					continue;
+				}
+				for (const [id, definition] of Object.entries<any>(definitions ?? {})) {
+					actions.push({ ...definition, id, domain: serviceDomain });
 				}
 			}
-
-			return Promise.resolve(options);
+			return Promise.resolve(actions);
 		});
-
-		return services;
 	}
 
 	/** Sends any command and returns its result as Home Assistant sent it. */

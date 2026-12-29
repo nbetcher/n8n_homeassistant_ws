@@ -94,13 +94,18 @@ export async function search_service_domain_options(
 	return await map_options_to_search.call(this, load_service_domain_options, filter);
 }
 
+/**
+ * Every entity that has a state or is in the registry. The registry only knows entities that have
+ * a unique ID, so an entity defined in YAML without one exists as a state alone.
+ */
 export async function load_entity_options(
 	this: ILoadOptionsFunctions,
 ): Promise<INodePropertyOptions[]> {
 	return withClient(this, async (assistant) => {
 		const entities = await assistant.get_entities();
+		const registered = new Set(entities.map((entity) => entity.entity_id));
 
-		return entities.map((entity) => {
+		const fromRegistry = entities.map((entity) => {
 			const entityName = entity.name || entity.original_name;
 			const deviceName = entity.device?.name_by_user || entity.device?.name;
 
@@ -116,6 +121,21 @@ export async function load_entity_options(
 				};
 			}
 		});
+
+		const fromStates = (await assistant.get_states())
+			.filter((state) => state.entity_id && !registered.has(state.entity_id))
+			.map((state) => {
+				const attributes = state.attributes as { friendly_name?: unknown } | undefined;
+				const friendlyName =
+					typeof attributes?.friendly_name === 'string' ? attributes.friendly_name : '';
+				return {
+					name: friendlyName || state.entity_id,
+					value: state.entity_id,
+					description: state.entity_id,
+				};
+			});
+
+		return [...fromRegistry, ...fromStates];
 	});
 }
 
@@ -153,13 +173,13 @@ export async function search_device_options(
 export async function load_trigger_options(
 	this: ILoadOptionsFunctions,
 ): Promise<INodePropertyOptions[]> {
-	const deviceId = this.getNodeParameter('deviceId', null, {});
+	const deviceId = String(this.getNodeParameter('deviceId', null, {}) ?? '').trim();
 	if (!deviceId) {
-		return Promise.resolve([]);
+		return [];
 	}
 
 	return withClient(this, async (assistant) => {
-		const triggers = await assistant.get_triggers_for_device(deviceId as string);
+		const triggers = await assistant.get_triggers_for_device(deviceId);
 		const entities = triggers.some((trigger) => trigger.entity_id)
 			? await assistant.get_entities()
 			: [];

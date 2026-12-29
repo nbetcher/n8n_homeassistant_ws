@@ -171,6 +171,49 @@ describe('node descriptions', () => {
 		}
 	});
 
+	it('parameters the node cannot run without are marked required', () => {
+		const properties = (name) =>
+			new (require(NODES + name + '.node')[name])().description.properties;
+		const required = (name, parameter, shown = {}) =>
+			properties(name).find(
+				(property) =>
+					property.name === parameter &&
+					Object.entries(shown).every(([key, value]) =>
+						property.displayOptions?.show?.[key]?.includes(value),
+					),
+			).required;
+		assert.strictEqual(required('HomeAssistantWs', 'startTime', { resource: 'logbook' }), true);
+		assert.strictEqual(required('HomeAssistantWs', 'serviceId'), true);
+		assert.strictEqual(
+			required('HomeAssistantWs', 'serviceDomainId', { operation: 'execute' }),
+			true,
+		);
+		// When listing, the domain is a filter that may be left empty.
+		assert.ok(!required('HomeAssistantWs', 'serviceDomainId', { operation: 'list' }));
+		assert.strictEqual(required('HomeAssistantWsGeneric', 'type'), true);
+		assert.strictEqual(required('HomeAssistantWsGenericTrigger', 'type'), true);
+		assert.strictEqual(required('HomeAssistantWsTrigger', 'deviceId'), true);
+		assert.strictEqual(required('HomeAssistantWsTrigger', 'triggerId'), true);
+	});
+
+	it('lists filled from Home Assistant accept a value that is not in them', () => {
+		// Otherwise the editor flags an ID from an expression, and an entity that is left empty on purpose.
+		const loaded = [];
+		const collect = (properties) => {
+			for (const property of properties ?? []) {
+				if (property.typeOptions?.loadOptionsMethod) loaded.push(property);
+				collect(property.options?.filter((option) => option.type));
+			}
+		};
+		for (const name of ['HomeAssistantWs', 'HomeAssistantWsTrigger']) {
+			collect(new (require(NODES + name + '.node')[name])().description.properties);
+		}
+		assert.ok(loaded.length >= 5);
+		for (const property of loaded) {
+			assert.strictEqual(property.typeOptions.allowArbitraryValues, true, property.name);
+		}
+	});
+
 	it('the service field mapper offers no automatic mapping', () => {
 		const { HomeAssistantWs } = require(NODES + 'HomeAssistantWs.node');
 		const mapper = new HomeAssistantWs().description.properties.find(

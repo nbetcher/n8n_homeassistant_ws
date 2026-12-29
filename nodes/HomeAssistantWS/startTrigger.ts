@@ -2,6 +2,7 @@ import { ITriggerFunctions, ITriggerResponse, NodeOperationError } from 'n8n-wor
 import { openClient } from './client';
 import { HomeAssistant } from './HomeAssistant';
 import { ConnectionError } from './SocketConnection';
+import { resultItems } from './utils';
 
 type Subscribe = (assistant: HomeAssistant, onEvent: (event: any) => void) => Promise<void>;
 
@@ -19,7 +20,7 @@ export async function startTrigger(
 ): Promise<ITriggerResponse> {
 	const assistant = await openClient(context, 'reconnecting');
 	// Not returnJsonArray: it mistakes an event that has a "json" key for an item.
-	const onEvent = (event: any) => context.emit([[{ json: event }]]);
+	const onEvent = (event: unknown) => context.emit([resultItems(event).map((json) => ({ json }))]);
 
 	let active = false;
 	let subscribed: Promise<void> | undefined;

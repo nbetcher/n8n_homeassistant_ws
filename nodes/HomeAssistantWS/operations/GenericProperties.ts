@@ -6,6 +6,7 @@ export function genericNodeProperties(withResponseOption: boolean): INodePropert
 			displayName: 'Type',
 			name: 'type',
 			type: 'string',
+			required: true,
 			default: '',
 			placeholder: withResponseOption ? 'get_states' : 'subscribe_events',
 			description: withResponseOption
