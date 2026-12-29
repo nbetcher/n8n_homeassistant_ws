@@ -42,6 +42,7 @@ export class HomeAssistantWsTrigger implements INodeType {
 				displayName: 'Entity Name or ID',
 				name: 'entityId',
 				type: 'options',
+				hint: 'Leave empty to start the workflow on every state change of every entity',
 				description: 'Choose from the list, or specify an ID using an <a href="https://docs.n8n.io/code/expressions/">expression</a>',
 				default: '',
 				displayOptions: {

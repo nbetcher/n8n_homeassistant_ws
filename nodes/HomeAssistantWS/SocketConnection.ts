@@ -67,13 +67,13 @@ export class SocketConnection {
 		private readonly accessToken: string,
 		private readonly logger: Logger,
 	) {
-		this.logger.info(`connection to ${url}`);
+		this.logger.debug(`connection to ${url}`);
 		// The API key is sent in a message, so redirect header stripping cannot protect it.
 		this.ws = new WebSocket(url, { followRedirects: false, handshakeTimeout: timing.handshake });
 
 		this.closed = new Promise((resolve) => {
 			this.ws.on('close', (code: number, reason: Buffer) => {
-				this.logger.info(`WebSocket closed with code ${code}, reason: ${reason.toString()}`);
+				this.logger.debug(`WebSocket closed with code ${code}, reason: ${reason.toString()}`);
 				resolve(this.cleanUp(code));
 			});
 		});

@@ -123,6 +123,7 @@ export const stateFields: INodeProperties[] = [
 				displayName: 'Resolve Entities',
 				name: 'resolveEntities',
 				type: 'boolean',
+				description: 'Whether to add the registry entry of its entity to each state',
 				default: false,
 			},
 		],

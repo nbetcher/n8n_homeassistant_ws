@@ -36,7 +36,7 @@ export const serviceActionOperations: INodeProperties[] = [
 		displayName: 'Service Domain ID',
 		name: 'serviceDomainId',
 		type: 'resourceLocator',
-		description: 'The ID of the service domain to execute',
+		description: 'The domain of the service action, such as light',
 		default: { mode: 'list', value: '' },
 		modes: [
 			{
@@ -121,6 +121,7 @@ export const serviceActionOperations: INodeProperties[] = [
 				},
 				addAllFields: false,
 				multiKeyMatch: true,
+				supportAutoMap: false,
 			},
 		},
 		displayOptions: {
@@ -148,10 +149,10 @@ export const serviceActionOperations: INodeProperties[] = [
 		},
 		options: [
 			{
-				displayName: 'Response',
+				displayName: 'Return Response Data',
 				name: 'response',
 				type: 'boolean',
-				description: 'Whether the service call should return a response',
+				description: 'Whether to ask for the data a service action returns. Sent to Home Assistant as return_response.',
 				default: false,
 			},
 		],

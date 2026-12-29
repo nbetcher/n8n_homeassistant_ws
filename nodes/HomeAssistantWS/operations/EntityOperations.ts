@@ -43,7 +43,7 @@ export const entityFields: INodeProperties[] = [
 		},
 		options: [
 			{
-				displayName: 'Entity Type',
+				displayName: 'Entity Type Name or ID',
 				name: 'entityType',
 				type: 'resourceLocator',
 
@@ -70,7 +70,7 @@ export const entityFields: INodeProperties[] = [
 			},
 
 			{
-				displayName: 'Area ID',
+				displayName: 'Area Name or ID',
 				name: 'areaId',
 				type: 'resourceLocator',
 				description: 'The Area ID to filter by',

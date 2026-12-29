@@ -33,6 +33,7 @@ export const logbookFields: INodeProperties[] = [
 		displayName: 'Start Time',
 		name: 'startTime',
 		type: 'dateTime',
+		description: 'Start of the period. A time without a zone is read in the time zone of the workflow.',
 		default: '',
 		displayOptions: {
 			show: {
@@ -62,6 +63,7 @@ export const logbookFields: INodeProperties[] = [
 				displayName: 'End Time',
 				name: 'endTime',
 				type: 'dateTime',
+				description: 'End of the period. Leave empty for everything since the start time.',
 				default: '',
 			},
 			// device ids
@@ -91,6 +93,7 @@ export const logbookFields: INodeProperties[] = [
 				displayName: 'Context ID',
 				name: 'contextId',
 				type: 'string',
+				description: 'Only entries caused by this context',
 				default: '',
 			},
 		],

@@ -89,4 +89,10 @@ describe('node descriptions', () => {
 			}
 		}
 	});
+
+	it('the service field mapper offers no automatic mapping', () => {
+		const { HomeAssistantWs } = require(NODES + 'HomeAssistantWs.node');
+		const mapper = new HomeAssistantWs().description.properties.find((property) => property.name === 'serviceAttributeFields');
+		assert.strictEqual(mapper.typeOptions.resourceMapper.supportAutoMap, false);
+	});
 });

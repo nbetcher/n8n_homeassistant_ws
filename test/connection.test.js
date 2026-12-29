@@ -1169,4 +1169,16 @@ describe('fixes: operations', { concurrency: true }, () => {
 		await withOption(true);
 		assert.strictEqual(ha.received.call_service.return_response, true);
 	});
+
+	scenario('a routine connection logs nothing above debug', async (ha) => {
+		ha.results['config/area_registry/list'] = [];
+		const info = [];
+		await execute(ha, [{ resource: 'area', operation: 'list' }], HomeAssistantWs, { logger: { ...logger, info: (message) => info.push(message) } });
+		await eventually(() => ha.clients.size === 0, 'close', 1000);
+		assert.deepStrictEqual(info, []);
+	});
+
+	scenario('refuse a blank category scope', async (ha) => {
+		await assert.rejects(execute(ha, [{ resource: 'category', operation: 'list', categoryScope: ' ' }]), /Category Scope is required/);
+	});
 });

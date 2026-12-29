@@ -8,6 +8,10 @@ export function genericNodeProperties(withResponseOption: boolean): INodePropert
 			name: 'type',
 			type: 'string',
 			default: '',
+			placeholder: withResponseOption ? 'get_states' : 'subscribe_events',
+			description: withResponseOption
+				? 'The command to send, such as get_states'
+				: 'The subscription to start, such as subscribe_events',
 			noDataExpression: false,
 		},
 	]
@@ -15,8 +19,8 @@ export function genericNodeProperties(withResponseOption: boolean): INodePropert
 	if (withResponseOption) {
 		properties.push(
 			{
-				displayName: 'Has Response',
-				description: 'Whether the request has a response or not. If true, we wait until the websocket responds.',
+				displayName: 'Wait for Result',
+				description: 'Whether to wait for the answer of Home Assistant. When off, the node returns no items and does not report a refused command.',
 				name: 'response',
 				type: 'boolean',
 				default: true,
@@ -37,7 +41,7 @@ export function genericNodeProperties(withResponseOption: boolean): INodePropert
 			},
 
 			{
-				displayName: 'Specify Body',
+				displayName: 'Specify Parameters',
 				name: 'specifyBody',
 				type: 'options',
 				displayOptions: {
@@ -58,11 +62,11 @@ export function genericNodeProperties(withResponseOption: boolean): INodePropert
 				default: 'keypair',
 				// eslint-disable-next-line n8n-nodes-base/node-param-description-miscased-json
 				description:
-					'The body can be specified using explicit fields (<code>keypair</code>) or using a JavaScript object (<code>json</code>)',
+					'The parameters can be specified using explicit fields (<code>keypair</code>) or using a JavaScript object (<code>json</code>)',
 			},
 
 			{
-				displayName: 'Body Parameters',
+				displayName: 'Parameters',
 				name: 'bodyParameters',
 				type: 'fixedCollection',
 				displayOptions: {
@@ -93,15 +97,14 @@ export function genericNodeProperties(withResponseOption: boolean): INodePropert
 								name: 'name',
 								type: 'string',
 								default: '',
-								description:
-									'ID of the field to set. Choose from the list, or specify an ID using an <a href="https://docs.n8n.io/code/expressions/">expression</a>.',
+								description: 'Name of the parameter',
 							},
 							{
 								displayName: 'Value',
 								name: 'value',
 								type: 'string',
 								default: '',
-								description: 'Value of the field to set',
+								description: 'Sent as text. Use an expression or the JSON option for numbers, booleans, lists and objects.',
 							},
 						],
 					},
@@ -119,6 +122,7 @@ export function genericNodeProperties(withResponseOption: boolean): INodePropert
 					},
 				},
 				default: '',
+				description: 'A JSON object with the parameters of the command. The keys type and ID (lowercase) are reserved.',
 			},
 
 		]

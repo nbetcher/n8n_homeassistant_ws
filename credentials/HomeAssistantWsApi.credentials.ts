@@ -33,7 +33,7 @@ export class HomeAssistantWsApi implements ICredentialType {
 			type: 'string',
 			default: 'homeassistant.local:8123',
 			placeholder: 'homeassistant.local:8123',
-			description: 'Host name and port, without http:// or a path',
+			description: 'Host name and port, without http://. A path is only needed behind a reverse proxy that serves Home Assistant under one.',
 		},
 		{
 			displayName: 'API Key',
@@ -43,6 +43,7 @@ export class HomeAssistantWsApi implements ICredentialType {
 				password: true,
 			},
 			default: '',
+			description: 'A long-lived access token from your Home Assistant user profile',
 		},
 		{
 			displayName: 'Reconnect Delay (Seconds)',
@@ -62,7 +63,7 @@ export class HomeAssistantWsApi implements ICredentialType {
 				minValue: 1,
 			},
 			default: 30,
-			description: 'How long actions wait for Home Assistant to answer. Increase it if you call scripts or services that take longer to finish.',
+			description: 'How long actions, editor dropdowns and the credential test wait for Home Assistant to answer. Increase it if you call scripts or services that take longer to finish.',
 		},
 	];
 	documentationUrl = 'https://developers.home-assistant.io/docs/api/websocket';

@@ -33,7 +33,10 @@ export const categoryFields: INodeProperties[] = [
 				displayName: 'Category Scope',
 				name: 'categoryScope',
 				type: 'string',
+				required: true,
 				default: '',
+				placeholder: 'automation',
+				description: 'The scope to list categories for, such as automation',
 				displayOptions: {
 					show: {
 						resource: [
@@ -51,8 +54,11 @@ export async function executeCategoryOperations(t: IExecuteFunctions, assistant:
 	switch (operation) {
 		case 'list':
 			return mapResults(t, items, await forEachItem(t, items, (i) => {
-				const scopeParam = t.getNodeParameter("categoryScope", i)
-				return assistant.get_categories(scopeParam as string);
+				const scope = t.getNodeParameter("categoryScope", i) as string;
+				if (!scope?.trim()) {
+					throw new NodeOperationError(t.getNode(), 'Category Scope is required', { itemIndex: i });
+				}
+				return assistant.get_categories(scope);
 			}));
 		default:
 			throw new NodeOperationError(t.getNode(), `Unknown operation: ${operation}`);
