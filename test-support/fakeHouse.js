@@ -82,12 +82,11 @@ async function startFakeHouse({ port = 0, onCommand = () => {} } = {}) {
 			.some(
 				(one) => one?.domain === 'sensor' && one.above === undefined && one.below === undefined,
 			);
-	/** One state change of the sensor, and one firing of every subscribed device trigger. */
+	/** One state change of each of two sensors, and one firing of every subscribed device trigger. */
 	ha.fireSamples = () => {
-		ha.fire('state_changed', {
-			entity_id: 'sensor.reader',
-			new_state: { state: String(20 + Math.random()) },
-		});
+		for (const entity_id of ['sensor.reader', 'sensor.other']) {
+			ha.fire('state_changed', { entity_id, new_state: { state: String(20 + Math.random()) } });
+		}
 		ha.fire('trigger', { description: 'the remote did something' });
 	};
 	return ha;

@@ -23,11 +23,22 @@
 			},
 			{
 				"id": "2",
-				"name": "Done",
-				"type": "n8n-nodes-base.noOp",
+				"name": "Report",
+				"type": "n8n-nodes-ha-websockets.homeAssistantWsGeneric",
 				"typeVersion": 1,
 				"position": [200, 0],
-				"parameters": {}
+				"parameters": {
+					"type": "smoke_report",
+					"hasParameters": true,
+					"specifyBody": "json",
+					"jsonBody": "={ \"from\": \"state\", \"entity_id\": \"{{ $json.data.entity_id }}\" }"
+				},
+				"credentials": {
+					"homeAssistantWsApi": {
+						"id": "smoke-credential",
+						"name": "Fake house"
+					}
+				}
 			}
 		],
 		"connections": {
@@ -35,7 +46,7 @@
 				"main": [
 					[
 						{
-							"node": "Done",
+							"node": "Report",
 							"type": "main",
 							"index": 0
 						}
@@ -90,11 +101,22 @@
 			},
 			{
 				"id": "2",
-				"name": "Done",
-				"type": "n8n-nodes-base.noOp",
+				"name": "Report",
+				"type": "n8n-nodes-ha-websockets.homeAssistantWsGeneric",
 				"typeVersion": 1,
 				"position": [200, 0],
-				"parameters": {}
+				"parameters": {
+					"type": "smoke_report",
+					"hasParameters": true,
+					"specifyBody": "json",
+					"jsonBody": "={ \"from\": \"device\", \"description\": \"{{ $json.data.description }}\" }"
+				},
+				"credentials": {
+					"homeAssistantWsApi": {
+						"id": "smoke-credential",
+						"name": "Fake house"
+					}
+				}
 			}
 		],
 		"connections": {
@@ -102,7 +124,7 @@
 				"main": [
 					[
 						{
-							"node": "Done",
+							"node": "Report",
 							"type": "main",
 							"index": 0
 						}
@@ -138,11 +160,22 @@
 			},
 			{
 				"id": "2",
-				"name": "Done",
-				"type": "n8n-nodes-base.noOp",
+				"name": "Report",
+				"type": "n8n-nodes-ha-websockets.homeAssistantWsGeneric",
 				"typeVersion": 1,
 				"position": [200, 0],
-				"parameters": {}
+				"parameters": {
+					"type": "smoke_report",
+					"hasParameters": true,
+					"specifyBody": "json",
+					"jsonBody": "={ \"from\": \"generic\", \"entity_id\": \"{{ $json.data.entity_id }}\" }"
+				},
+				"credentials": {
+					"homeAssistantWsApi": {
+						"id": "smoke-credential",
+						"name": "Fake house"
+					}
+				}
 			}
 		],
 		"connections": {
@@ -150,7 +183,7 @@
 				"main": [
 					[
 						{
-							"node": "Done",
+							"node": "Report",
 							"type": "main",
 							"index": 0
 						}

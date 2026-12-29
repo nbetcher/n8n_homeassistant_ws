@@ -21,6 +21,7 @@ jobs:
   # in a job that cannot mint an npm identity.
   verify:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     permissions:
       contents: read
     steps:
@@ -59,6 +60,7 @@ jobs:
   publish:
     needs: verify
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions:
       contents: read
       # Provenance in both phases, and the npm login itself once Trusted Publishing is set up.

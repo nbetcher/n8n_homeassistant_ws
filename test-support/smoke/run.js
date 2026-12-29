@@ -22,6 +22,8 @@ const PACKAGE = 'n8n-nodes-ha-websockets';
 const N8N = 'http://127.0.0.1:5678';
 const HOUSE_PORT = 18123;
 const CREDENTIAL = { homeAssistantWsApi: { id: 'smoke-credential', name: 'Fake house' } };
+/** How long n8n gets to shut down before it is killed. */
+const STOP_LIMIT_MS = 60000;
 const TRIGGER_WORKFLOWS = ['smoke-state-trigger', 'smoke-device-trigger', 'smoke-generic-trigger'];
 const ENVIRONMENT = {
 	N8N_DIAGNOSTICS_ENABLED: 'false',
@@ -70,7 +72,11 @@ class LocalN8n {
 		this.binary = path.resolve(binary);
 		this.home = fs.mkdtempSync(path.join(os.tmpdir(), 'n8n-smoke-'));
 		this.files = __dirname;
-		this.env = { ...process.env, ...ENVIRONMENT, N8N_USER_FOLDER: this.home };
+		// Settings of an n8n that the caller may have are not for this one.
+		const inherited = Object.fromEntries(
+			Object.entries(process.env).filter(([name]) => !/^(N8N|DB|EXECUTIONS|QUEUE)_/.test(name)),
+		);
+		this.env = { ...inherited, ...ENVIRONMENT, N8N_USER_FOLDER: this.home };
 		this.log = path.join(this.home, 'n8n.log');
 	}
 
@@ -97,13 +103,20 @@ class LocalN8n {
 	}
 
 	async stopServer() {
-		const exited = new Promise((resolve) => this.server.once('exit', resolve));
-		this.server.kill();
+		const server = this.server;
+		if (!server || server.exitCode !== null || server.signalCode !== null) {
+			return;
+		}
+		const exited = new Promise((resolve) => server.once('exit', resolve));
+		server.kill();
+		// n8n shuts down in a few seconds. One that does not is not waited for.
+		const unwilling = setTimeout(() => server.kill('SIGKILL'), STOP_LIMIT_MS);
 		await exited;
+		clearTimeout(unwilling);
 	}
 
-	stop() {
-		this.server?.kill();
+	async stop() {
+		await this.stopServer();
 		fs.rmSync(this.home, { recursive: true, force: true });
 	}
 }
@@ -150,8 +163,9 @@ class DockerN8n {
 	}
 
 	stopServer() {
+		const seconds = STOP_LIMIT_MS / 1000;
 		return this.shell(
-			'pid=$(cat /tmp/n8n.pid); kill "$pid"; while kill -0 "$pid" 2>/dev/null; do sleep 1; done',
+			`pid=$(cat /tmp/n8n.pid); kill "$pid"; i=0; while kill -0 "$pid" 2>/dev/null; do i=$((i+1)); [ "$i" -gt ${seconds} ] && kill -9 "$pid"; sleep 1; done`,
 		);
 	}
 
@@ -173,10 +187,14 @@ class DockerN8n {
 
 async function eventually(check, what, timeout) {
 	const end = Date.now() + timeout;
+	let problem = '';
 	for (;;) {
-		const result = await check().catch(() => undefined);
+		const result = await check().catch((error) => {
+			// Shown if the wait runs out: a refused request says more than "timed out".
+			problem = `. The last attempt failed: ${error.message}`;
+		});
 		if (result) return result;
-		assert.ok(Date.now() < end, `Timed out waiting for ${what}`);
+		assert.ok(Date.now() < end, `Timed out waiting for ${what}${problem}`);
 		await sleep(1000);
 	}
 }
@@ -243,12 +261,24 @@ async function main() {
 			? new DockerN8n(value ?? 'docker.n8n.io/n8nio/n8n:latest')
 			: new LocalN8n(value);
 
+	// Another n8n on the port would answer in place of the one that is started here.
+	const taken = await fetch(`${N8N}/healthz`).then(
+		() => true,
+		() => false,
+	);
+	assert.ok(!taken, 'Something already answers on port 5678. Stop it first.');
+
 	const received = [];
 	const house = await startFakeHouse({
 		port: HOUSE_PORT,
 		onCommand: (command) => received.push(command),
 	});
+	// Only the API key of the imported credential is accepted.
+	house.expectedToken = 'token';
 	const last = (type) => received.findLast((command) => command.type === type);
+	/** What the trigger workflows passed on of the events that started them. */
+	const reported = (from) =>
+		received.filter((command) => command.type === 'smoke_report' && command.from === from);
 	const firing = setInterval(() => house.fireSamples(), 500);
 	const done = [];
 	const step = (text) => {
@@ -292,14 +322,21 @@ async function main() {
 		assert.ok(items('States').every((state) => state.entity_id.startsWith('sensor.')));
 		assert.ok(items('States').some((state) => state.entity?.device?.id === 'remote'));
 		assert.strictEqual(items('Generic')[0].state, 'RUNNING');
+		// States got the two areas as input. Its results must be linked to both, in order.
+		const pairedWith = runData.States[0].data.main[0].map(
+			(item) => item.pairedItem?.item ?? item.pairedItem,
+		);
+		assert.deepStrictEqual([...new Set(pairedWith)], [0, 1]);
 		step('the action workflow ran, and the fake house got lists as lists');
 
 		for (const id of TRIGGER_WORKFLOWS) {
 			try {
 				await n8n.cli('publish:workflow', `--id=${id}`);
-			} catch {
-				// n8n before workflows had published versions.
-				await n8n.cli('update:workflow', `--id=${id}`, '--active=true');
+			} catch (error) {
+				// n8n before workflows had published versions. If that is not it, the first error counts.
+				await n8n.cli('update:workflow', `--id=${id}`, '--active=true').catch(() => {
+					throw error;
+				});
 			}
 		}
 		await n8n.start();
@@ -343,6 +380,23 @@ async function main() {
 		step(
 			'all three triggers were activated and started executions, the sensor trigger with its threshold',
 		);
+
+		// Each trigger workflow sends a field of its event back to the house.
+		await eventually(
+			async () =>
+				reported('state').length > 0 &&
+				reported('device').length > 0 &&
+				reported('generic').some((report) => report.entity_id === 'sensor.other'),
+			'every trigger workflow to pass on an event',
+			60000,
+		);
+		assert.deepStrictEqual(
+			[...new Set(reported('state').map((report) => report.entity_id))],
+			['sensor.reader'],
+		);
+		assert.ok(reported('generic').some((report) => report.entity_id === 'sensor.reader'));
+		assert.strictEqual(reported('device')[0].description, 'the remote did something');
+		step('the events reached the next node, and the state trigger kept to its entity');
 
 		// Home Assistant restarts, and the integration of the remote is late: its triggers are missing
 		// at first. The node reports that, and n8n must start the trigger again until they are back.
@@ -456,7 +510,12 @@ async function main() {
 		);
 		const test = await editor.request('/rest/credentials/test', { credentials: credentials[0] });
 		assert.strictEqual(test.data.status, 'OK', JSON.stringify(test.data));
-		step('the credential test passed');
+		const wrong = await editor.request('/rest/credentials/test', {
+			credentials: { ...credentials[0], data: { ...credentials[0].data, apiKey: 'wrong' } },
+		});
+		assert.strictEqual(wrong.data.status, 'Error', JSON.stringify(wrong.data));
+		assert.match(wrong.data.message, /rejected the API key/);
+		step('the credential test passed, and failed for a wrong API key');
 	} catch (error) {
 		console.error(n8n.logs().split('\n').slice(-60).join('\n'));
 		// A failed command carries everything it printed, which for "execute" is a whole workflow.
@@ -466,7 +525,7 @@ async function main() {
 		throw error;
 	} finally {
 		clearInterval(firing);
-		n8n.stop();
+		await n8n.stop();
 		await house.down().catch(() => {});
 	}
 	console.log(`The package works in a real n8n: ${done.length} checks passed`);
