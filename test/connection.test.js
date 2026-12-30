@@ -39,7 +39,7 @@ async function runTrigger(
 	{
 		mode = 'trigger',
 		Node = HomeAssistantWsTrigger,
-		resource = 'state',
+		event = 'state',
 		params,
 		emit,
 		log = logger,
@@ -48,14 +48,14 @@ async function runTrigger(
 ) {
 	const run = { events: 0, errors: [], reads: 0 };
 	const parameters = {
-		resource,
+		event,
 		entityId: 'sensor.reader',
 		deviceId: 'device',
 		triggerId: [BUTTON_ID],
 		type: 'subscribe_events',
 		hasParameters: true,
-		specifyBody: 'json',
-		jsonBody: '{"event_type":"state_changed"}',
+		specifyParameters: 'json',
+		jsonParameters: '{"event_type":"state_changed"}',
 		...params,
 	};
 	const { closeFunction } = await new Node().trigger.call({
@@ -234,15 +234,15 @@ describe('triggers', { concurrency: true }, () => {
 		await ha.down();
 		const generic = (params) => start({ Node: HomeAssistantWsGenericTrigger, params });
 		await assert.rejects(generic({ type: '' }), /Type is required/);
-		await assert.rejects(generic({ jsonBody: '{' }), /JSON/);
-		for (const jsonBody of ['null', '[]', 'false']) {
-			await assert.rejects(generic({ jsonBody }), /must be an object/);
+		await assert.rejects(generic({ jsonParameters: '{' }), /JSON/);
+		for (const jsonParameters of ['null', '[]', 'false']) {
+			await assert.rejects(generic({ jsonParameters }), /must be an object/);
 		}
-		await assert.rejects(generic({ jsonBody: '{"id":7}' }), /"id" is reserved/);
+		await assert.rejects(generic({ jsonParameters: '{"id":7}' }), /"id" is reserved/);
 		await assert.rejects(
 			generic({
-				specifyBody: 'keypair',
-				'bodyParameters.parameters': [{ name: 'type', value: 'call_service' }],
+				specifyParameters: 'keypair',
+				'commandParameters.parameters': [{ name: 'type', value: 'call_service' }],
 			}),
 			/"type" is reserved/,
 		);
@@ -349,12 +349,12 @@ describe('triggers', { concurrency: true }, () => {
 		assert.deepStrictEqual(run.errors, []);
 	});
 
-	for (const resource of ['state', 'trigger']) {
+	for (const event of ['state', 'trigger']) {
 		scenario(
-			`read the parameters of a ${resource} trigger once, not on every reconnect`,
+			`read the parameters of a ${event} trigger once, not on every reconnect`,
 			async (ha, start) => {
 				// n8n evaluates expressions in an isolate that it holds only while the trigger starts.
-				const run = await start({ resource });
+				const run = await start({ event });
 				const reads = run.reads;
 				ha.dropClients();
 				await eventually(() => ha.connections === 2 && ha.clients.size === 1, 'reconnect');
@@ -428,7 +428,7 @@ describe('triggers', { concurrency: true }, () => {
 	});
 
 	scenario('recover when the triggers of a device cannot be listed', async (ha, start) => {
-		const run = await start({ resource: 'trigger' });
+		const run = await start({ event: 'trigger' });
 		ha.ignore.add('device_automation/trigger/list');
 		ha.dropClients();
 		await eventually(() => ha.connections >= 3, 'second reconnect');
@@ -466,7 +466,12 @@ describe('actions', { concurrency: true }, () => {
 				{ type: 'get_states' },
 				{ type: 'count' },
 				{ type: 'empty' },
-				{ type: 'echo', hasParameters: true, specifyBody: 'json', jsonBody: { value: 3 } },
+				{
+					type: 'echo',
+					hasParameters: true,
+					specifyParameters: 'json',
+					jsonParameters: { value: 3 },
+				},
 				{ type: 'echo', response: false },
 			],
 			HomeAssistantWsGeneric,
@@ -657,7 +662,7 @@ describe('review: triggers', { concurrency: true }, () => {
 		ha.results['device_automation/trigger/list'] = [
 			{ ...BUTTON_JSON, command_class: 91, property: 'scene' },
 		];
-		await start({ resource: 'trigger' });
+		await start({ event: 'trigger' });
 		assert.deepStrictEqual(ha.received.subscribe_trigger.trigger, [
 			{ ...BUTTON_JSON, command_class: 91, property: 'scene' },
 		]);
@@ -668,7 +673,10 @@ describe('review: triggers', { concurrency: true }, () => {
 			BUTTON_JSON,
 			{ ...BUTTON_JSON, subtype: 'button_1' },
 		];
-		await start({ resource: 'trigger', params: { triggerId: 'device/pressed/button_1' } });
+		await start({
+			event: 'trigger',
+			params: { triggerId: 'device/pressed/button_1' },
+		});
 		assert.deepStrictEqual(
 			ha.received.subscribe_trigger.trigger.map((trigger) => trigger.subtype),
 			['button_1'],
@@ -707,8 +715,8 @@ describe('review: triggers', { concurrency: true }, () => {
 			Node: HomeAssistantWsGenericTrigger,
 			params: {
 				type: ' subscribe_events ',
-				specifyBody: 'keypair',
-				'bodyParameters.parameters': [
+				specifyParameters: 'keypair',
+				'commandParameters.parameters': [
 					{ name: '', value: '' },
 					{ name: ' event_type ', value: 'state_changed' },
 				],
@@ -734,7 +742,7 @@ describe('review: triggers', { concurrency: true }, () => {
 			ha.results['device_automation/trigger/list'] = [BUTTON_JSON];
 			await assert.rejects(
 				start({
-					resource: 'trigger',
+					event: 'trigger',
 					params: { triggerId: [BUTTON_ID, 'device/pressed/button_9'] },
 				}),
 				/Device trigger not found on device "device": device\/pressed\/button_9/,
@@ -745,7 +753,7 @@ describe('review: triggers', { concurrency: true }, () => {
 
 	scenario('say so when no device trigger is selected', async (ha, start) => {
 		await assert.rejects(
-			start({ resource: 'trigger', params: { triggerId: [] } }),
+			start({ event: 'trigger', params: { triggerId: [] } }),
 			/No device trigger is selected/,
 		);
 	});
@@ -753,17 +761,20 @@ describe('review: triggers', { concurrency: true }, () => {
 	scenario(
 		'stop with the reason when a device trigger is gone after a restart',
 		async (ha, start) => {
-			const run = await start({ resource: 'trigger' });
+			const run = await start({ event: 'trigger' });
 			ha.results['device_automation/trigger/list'] = [];
 			ha.dropClients();
 			await eventually(() => run.errors.length > 0, 'reported error');
-			assert.match(run.errors[0], /Device trigger not found on device "device": device\/pressed/);
+			assert.match(
+				run.errors[0],
+				/Device trigger not found on device "device": device\/button\/pressed/,
+			);
 			await eventually(() => ha.clients.size === 0, 'close');
 		},
 	);
 
-	scenario('refuse a resource the trigger does not know', async (ha, start) => {
-		await assert.rejects(start({ resource: 'nonsense' }), /Unknown resource: nonsense/);
+	scenario('refuse an event the trigger does not know', async (ha, start) => {
+		await assert.rejects(start({ event: 'nonsense' }), /Unknown event: nonsense/);
 	});
 });
 
@@ -863,8 +874,8 @@ describe('review: actions', { concurrency: true }, () => {
 				{
 					type: 'call_service',
 					hasParameters: true,
-					specifyBody: 'json',
-					jsonBody: { service_data: { entity_id: 'light.broken' } },
+					specifyParameters: 'json',
+					jsonParameters: { service_data: { entity_id: 'light.broken' } },
 				},
 				{ type: 'echo' },
 			];
@@ -892,8 +903,8 @@ describe('review: actions', { concurrency: true }, () => {
 				{
 					type: ' echo ',
 					hasParameters: true,
-					specifyBody: 'keypair',
-					'bodyParameters.parameters': [
+					specifyParameters: 'keypair',
+					'commandParameters.parameters': [
 						{ name: '', value: '' },
 						{ name: ' a ', value: '1' },
 						{ name: '  ', value: 'x' },

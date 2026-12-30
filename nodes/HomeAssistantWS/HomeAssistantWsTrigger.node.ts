@@ -19,7 +19,7 @@ export class HomeAssistantWsTrigger implements INodeType {
 		icon: 'file:homeAssistantWs.svg',
 		group: ['trigger'],
 		version: 1,
-		subtitle: '={{ $parameter["resource"]}}',
+		subtitle: '={{ $parameter["event"]}}',
 		description: 'Starts a Workflow on a Home Assistant Event',
 		defaults: {
 			name: 'Home Assistant WS Trigger',
@@ -28,8 +28,8 @@ export class HomeAssistantWsTrigger implements INodeType {
 		outputs: [MAIN],
 		properties: [
 			{
-				displayName: 'Resource',
-				name: 'resource',
+				displayName: 'Event',
+				name: 'event',
 				type: 'options',
 				options: [
 					{
@@ -56,7 +56,7 @@ export class HomeAssistantWsTrigger implements INodeType {
 				default: '',
 				displayOptions: {
 					show: {
-						resource: ['state'],
+						event: ['state'],
 					},
 				},
 
@@ -76,7 +76,7 @@ export class HomeAssistantWsTrigger implements INodeType {
 				default: '',
 				displayOptions: {
 					show: {
-						resource: ['trigger'],
+						event: ['trigger'],
 					},
 				},
 
@@ -95,7 +95,7 @@ export class HomeAssistantWsTrigger implements INodeType {
 				default: [],
 				displayOptions: {
 					show: {
-						resource: ['trigger'],
+						event: ['trigger'],
 					},
 				},
 
@@ -118,7 +118,7 @@ export class HomeAssistantWsTrigger implements INodeType {
 				noDataExpression: true,
 				displayOptions: {
 					show: {
-						resource: ['trigger'],
+						event: ['trigger'],
 					},
 				},
 				typeOptions: {
@@ -160,9 +160,9 @@ export class HomeAssistantWsTrigger implements INodeType {
 	async trigger(this: ITriggerFunctions): Promise<ITriggerResponse> {
 		// Read once, here, and not when subscribing: that happens again on every reconnect, when n8n
 		// no longer holds what it needs to evaluate an expression.
-		const resource = this.getNodeParameter('resource', null, {});
+		const eventType = this.getNodeParameter('event', null, {});
 
-		switch (resource) {
+		switch (eventType) {
 			case 'state': {
 				const entityId = String(this.getNodeParameter('entityId', null, {}) ?? '').trim();
 				return await startTrigger(this, (assistant, onEvent) =>
@@ -183,7 +183,7 @@ export class HomeAssistantWsTrigger implements INodeType {
 				);
 			}
 			default:
-				throw new NodeOperationError(this.getNode(), `Unknown resource: ${resource}`);
+				throw new NodeOperationError(this.getNode(), `Unknown event: ${eventType}`);
 		}
 	}
 }

@@ -19,13 +19,11 @@ Home Assistant is an open source Smart Home Automation Platform.
 
 Follow the [installation guide](https://docs.n8n.io/integrations/community-nodes/installation/) in the n8n community nodes documentation. The package name is `n8n-nodes-ha-websockets`.
 
-This package is not verified by n8n. n8n's documentation lists `N8N_UNVERIFIED_PACKAGES_ENABLED` with the default `false`, so set it to `true` on your n8n instance if the installation is refused or the nodes do not appear.
-
-n8n identifies a node by the name of its package. Workflows built with the nodes of the upstream package do not pick up the nodes of this one: add the nodes from this package and copy the settings over. Credentials can be reused.
+This package is not verified by n8n. n8n 3 only installs and loads verified packages by default, so set `N8N_UNVERIFIED_PACKAGES_ENABLED=true` on your n8n instance. n8n 2 allows unverified packages unless that variable is `false`.
 
 ## Coming from n8n-nodes-homeassistantws
 
-This package is a fork of [n8n-nodes-homeassistantws](https://github.com/Simiil/n8n_homeassistant_ws). n8n stores every node of a workflow under the name of its package, so workflows saved with that package do not find their nodes in this one: they fail with "Unrecognized node type". The nodes, their settings and the credential are otherwise the same, so only that name has to change. `scripts/migrate-workflows.js` in the repository does it on exported workflows. It needs Node.js 18 or later and nothing else.
+This package is a fork of [n8n-nodes-homeassistantws](https://github.com/Simiil/n8n_homeassistant_ws). n8n stores every node of a workflow under the name of its package, so workflows saved with that package do not find their nodes in this one: they fail with "Unrecognized node type". This package also stores a few parameters under clearer names. `scripts/migrate-workflows.js` in the repository changes both in exported workflows. The credential is the same. The script needs Node.js 18 or later and nothing else.
 
 1. Export your workflows: `n8n export:workflow --backup --output=ha-migration/`. Keep a second copy of that folder as your backup.
 2. In n8n, uninstall `n8n-nodes-homeassistantws` and install this package. Both define the same credential type, so do not keep both. Saved credentials are of that type and need no change.
@@ -37,10 +35,21 @@ This package is a fork of [n8n-nodes-homeassistantws](https://github.com/Simiil/
    ```
 
    A copy of every changed file is kept beside it, with `.bak` added.
-4. Import the result: `n8n import:workflow --separate --input=ha-migration/ --activeState=fromJson`. A workflow with the same ID is replaced. Without `--activeState=fromJson`, n8n deactivates what it imports.
-5. Restart n8n, so that the triggers of active workflows start.
+4. Run the commands that the script prints. They import the changed workflows, each replacing the one with the same ID, and publish those that were active. A workflow with edits that were not published is named instead, because the export holds those edits: look at it before you publish it. Import only the changed files: n8n deactivates every workflow that it imports.
+5. Restart n8n, so that the triggers of the published workflows start.
 
-With n8n in Docker, run the `n8n` commands inside the container, and the script wherever the exported folder is. [Version history](#version-history) lists what behaves differently from the original package.
+What the script changes in a node:
+
+| Node | In n8n-nodes-homeassistantws | In this package |
+|---|---|---|
+| All | `n8n-nodes-homeassistantws.…` | `n8n-nodes-ha-websockets.…` |
+| Trigger | `resource` | `event` |
+| Generic and Generic Trigger | `specifyBody`, `bodyParameters`, `jsonBody` | `specifyParameters`, `commandParameters`, `jsonParameters` |
+| Any value entered with **By ID** | mode `name` | mode `id` |
+
+The script points out expressions and Code nodes that read one of these parameters, as far as it recognises them, and does not change them. It also points out workflows that a node holds as text. The IDs of device triggers now contain the domain. Saved ones keep working and are not changed. If two triggers of a device differ only by domain, a saved ID stands for both, as before: remove the saved one and select the one you want.
+
+With n8n in Docker, run the `n8n` commands inside the container. If you run the script outside it, change the paths in the commands to where the container sees the files. [Version history](#version-history) lists what behaves differently from the original package.
 
 ## Comparison to the core Home Assistant nodes
 
@@ -164,7 +173,7 @@ Active workflows use changed settings after they are activated again, or after n
 
 ## Compatibility
 
-Tested with Node 22 and 24 and the n8n-workflow version in `package-lock.json`. On every push, the packed package also runs in the current n8n release against a fake Home Assistant: an action workflow, the three kinds of trigger, the editor's lists and the credential test. Older Node and n8n versions are not tested.
+Tested with Node 22 and 24 and the n8n-workflow version in `package-lock.json`. On every push, the packed package also runs in the current n8n release against a fake Home Assistant: an action workflow, the three kinds of trigger, the editor's lists and the credential test. Node 22 is the oldest version this package supports.
 
 ## Development
 
@@ -210,6 +219,8 @@ node test-support/smoke/run.js --n8n path/to/n8n    # an n8n installed from npm
   * Map Automatically is switched off for the service field mapper. This node never read it.
   * An active trigger keeps retrying when Home Assistant refuses a command during connection setup, or the setup fails unexpectedly, and does not repeat the same warning on every attempt. Before, activation failed.
   * Device triggers can take settings, such as the threshold of a sensor trigger, under Trigger Settings. Before, a sensor trigger could be selected and never activated.
+  * Parameters with misleading internal names are renamed. See [Coming from n8n-nodes-homeassistantws](#coming-from-n8n-nodes-homeassistantws).
+  * Two device triggers that differ only by domain can be selected separately. Before, selecting one subscribed to both.
   * A list, object or number typed into a service field that takes one is sent as such. Before, it was sent as text unless it came from an expression. A field whose expression gives nothing is left out. A field that takes a list no longer accepts a single value that is not in a list.
   * IDs are used without the blanks around them. A target field that is left blank is not sent.
   * A logbook device or entity filter accepts a single ID, or several separated by commas, from an expression.

@@ -22,7 +22,7 @@ function workflow(...types) {
 			type,
 			typeVersion: 1,
 			position: [0, 0],
-			parameters: { resource: 'area', operation: 'list' },
+			parameters: { note: 'kept' },
 			credentials: { homeAssistantWsApi: { id: 'c1', name: 'Home' } },
 		})),
 		connections: {},
@@ -84,6 +84,154 @@ describe('migrating a workflow', () => {
 		}
 	});
 
+	/** What the parameters of one node become. The node is of the upstream package unless told otherwise. */
+	function migrated(node, parameters, from = OLD) {
+		const before = workflow(`${from}.${node}`);
+		before.nodes[0].parameters = parameters;
+		const { workflow: after, changes } = migrateWorkflow(before);
+		return { parameters: after.nodes[0].parameters, changes };
+	}
+
+	it('the event of the trigger node is no longer stored as its resource', () => {
+		const parameters = {
+			resource: 'trigger',
+			deviceId: 'd',
+			triggerId: ['d/pressed'],
+		};
+		assert.deepStrictEqual(migrated('homeAssistantWsTrigger', parameters).parameters, {
+			event: 'trigger',
+			deviceId: 'd',
+			triggerId: ['d/pressed'],
+		});
+		// The action node does have a resource.
+		const action = { resource: 'area', operation: 'list' };
+		assert.deepStrictEqual(migrated('homeAssistantWs', action).parameters, action);
+	});
+
+	it('the parameters of both generic nodes get their new names', () => {
+		for (const node of [
+			'homeAssistantWsGeneric',
+			'homeAssistantWsGenericTrigger',
+			'homeAssistantWsGenericTool',
+		]) {
+			const fields = {
+				parameters: [{ name: 'jsonBody', value: 'specifyBody' }],
+			};
+			assert.deepStrictEqual(
+				migrated(node, {
+					type: 'x',
+					hasParameters: true,
+					specifyBody: 'json',
+					bodyParameters: fields,
+					jsonBody: '{"jsonBody":1}',
+				}).parameters,
+				{
+					type: 'x',
+					hasParameters: true,
+					specifyParameters: 'json',
+					commandParameters: fields,
+					jsonParameters: '{"jsonBody":1}',
+				},
+				node,
+			);
+		}
+	});
+
+	it('a value picked by ID is stored as picked by ID, wherever it is', () => {
+		const by = (mode) => ({ __rl: true, mode, value: 'x' });
+		assert.deepStrictEqual(
+			migrated('homeAssistantWs', {
+				serviceDomainId: by('name'),
+				additionalFields: { areaId: by('name'), deviceId: by('list') },
+				serviceAttributeFields: {
+					mappingMode: 'defineBelow',
+					value: { data: by('name') },
+				},
+			}).parameters,
+			{
+				serviceDomainId: by('id'),
+				additionalFields: { areaId: by('id'), deviceId: by('list') },
+				serviceAttributeFields: {
+					mappingMode: 'defineBelow',
+					value: { data: by('name') },
+				},
+			},
+		);
+	});
+
+	it('a node that already has the new package name but the old parameters is finished', () => {
+		const { parameters, changes } = migrated('homeAssistantWsTrigger', { resource: 'state' }, NEW);
+		assert.deepStrictEqual(parameters, { event: 'state' });
+		assert.strictEqual(changes.length, 1);
+	});
+
+	it('a parameter that has both names keeps the new one', () => {
+		assert.deepStrictEqual(
+			migrated('homeAssistantWsTrigger', { resource: 'state', event: 'trigger' }, NEW).parameters,
+			{ resource: 'state', event: 'trigger' },
+		);
+	});
+
+	it('nodes of other packages keep their parameters', () => {
+		const parameters = {
+			specifyBody: 'json',
+			jsonBody: '{}',
+			resource: 'x',
+			id: { __rl: true, mode: 'name', value: 'x' },
+		};
+		assert.deepStrictEqual(
+			migrated('httpRequest', parameters, 'n8n-nodes-base').parameters,
+			parameters,
+		);
+	});
+
+	it('the published version of a workflow is migrated with it', () => {
+		const before = {
+			...workflow(`${OLD}.homeAssistantWs`),
+			activeVersion: {
+				versionId: 'v',
+				nodes: workflow(`${OLD}.homeAssistantWs`).nodes,
+			},
+		};
+		const { workflow: after } = migrateWorkflow(before);
+		assert.strictEqual(after.nodes[0].type, `${NEW}.homeAssistantWs`);
+		assert.strictEqual(after.activeVersion.nodes[0].type, `${NEW}.homeAssistantWs`);
+		assert.strictEqual(after.activeVersion.versionId, 'v');
+	});
+
+	it('points out an expression that reads a renamed parameter, and leaves it', () => {
+		const before = workflow(`${OLD}.homeAssistantWsTrigger`, 'n8n-nodes-base.set');
+		before.nodes[1].parameters = {
+			value: "={{ $('Node 0').params.resource }}",
+		};
+		const { workflow: after, notes } = migrateWorkflow(before);
+		assert.deepStrictEqual(after.nodes[1].parameters, before.nodes[1].parameters);
+		assert.strictEqual(notes.length, 1);
+		assert.match(notes[0], /"Node 1".*resource/);
+
+		before.nodes[1].parameters = { value: '={{ $json.resource }}' };
+		assert.deepStrictEqual(migrateWorkflow(before).notes, []);
+
+		// The action node still has a resource of its own. The generic node has new names.
+		const own = workflow(`${OLD}.homeAssistantWs`, `${OLD}.homeAssistantWsGeneric`);
+		own.nodes[0].parameters = { value: '={{ $parameter.resource }}' };
+		own.nodes[1].parameters = { value: '={{ $rawParameter["jsonBody"] }}' };
+		assert.deepStrictEqual(
+			migrateWorkflow(own).notes.map((note) => /"(Node \d)"/.exec(note)[1]),
+			['Node 1'],
+		);
+	});
+
+	it('points out a workflow of the upstream package inside a parameter', () => {
+		const before = workflow('n8n-nodes-base.executeWorkflow');
+		before.nodes[0].parameters = {
+			workflowJson: JSON.stringify(workflow(`${OLD}.homeAssistantWs`)),
+		};
+		const { notes } = migrateWorkflow(before);
+		assert.strictEqual(notes.length, 1);
+		assert.match(notes[0], /"Node 0".*n8n-nodes-homeassistantws/);
+	});
+
 	it('finds nothing to do in a workflow that is already migrated', () => {
 		const migrated = migrateWorkflow(workflow(`${OLD}.homeAssistantWs`)).workflow;
 		const { workflow: again, changes } = migrateWorkflow(migrated);
@@ -117,6 +265,134 @@ describe('the migration command', () => {
 
 		assert.match(run(folder, '--write'), /Nothing to change/);
 		assert.strictEqual(read(folder, 'a.json.bak').nodes[0].type, `${OLD}.homeAssistantWs`);
+	});
+
+	it('with --write names the commands that bring back what changed, and publish what was active', () => {
+		const active = {
+			...workflow(`${OLD}.homeAssistantWs`),
+			id: 'on',
+			active: true,
+		};
+		const inactive = {
+			...workflow(`${OLD}.homeAssistantWs`),
+			id: 'off',
+			active: false,
+		};
+		const unchanged = {
+			...workflow('n8n-nodes-base.set'),
+			id: 'other',
+			active: true,
+		};
+		const folder = folderWith({
+			'a.json': active,
+			'b.json': inactive,
+			'c.json': unchanged,
+		});
+		assert.doesNotMatch(run(folder), /n8n import/);
+
+		const commands = run(folder, '--write')
+			.split('\n')
+			.map((line) => line.trim())
+			.filter((line) => line.startsWith('n8n '));
+
+		assert.deepStrictEqual(commands, [
+			`n8n import:workflow --input="${path.join(folder, 'a.json')}"`,
+			`n8n import:workflow --input="${path.join(folder, 'b.json')}"`,
+			'n8n publish:workflow --id=on',
+		]);
+	});
+
+	/** The n8n commands in the output, without the folder. */
+	const commandsIn = (output, folder) =>
+		output
+			.split('\n')
+			.map((line) => line.trim().replace(folder + path.sep, ''))
+			.filter((line) => line.startsWith('n8n '));
+
+	it('names every active workflow of a changed file, since n8n deactivates them all', () => {
+		const list = [
+			{ ...workflow(`${OLD}.homeAssistantWs`), id: 'changed', active: true },
+			{ ...workflow('n8n-nodes-base.set'), id: 'unchanged', active: true },
+		];
+		const folder = folderWith({ 'all.json': list });
+		assert.deepStrictEqual(commandsIn(run(folder, '--write'), folder), [
+			'n8n import:workflow --input="all.json"',
+			'n8n publish:workflow --id=changed',
+			'n8n publish:workflow --id=unchanged',
+		]);
+	});
+
+	it('warns instead of publishing when the workflow has edits that were not published', () => {
+		const draft = {
+			...workflow(`${OLD}.homeAssistantWs`),
+			active: true,
+			versionId: 'v2',
+			activeVersionId: 'v1',
+		};
+		const folder = folderWith({ 'a.json': draft });
+		const output = run(folder, '--write');
+		assert.deepStrictEqual(commandsIn(output, folder), ['n8n import:workflow --input="a.json"']);
+		assert.match(output, /"Lights".*edits that were not published/);
+	});
+
+	it('names the commands again on a second run', () => {
+		const folder = folderWith({
+			'a.json': { ...workflow(`${OLD}.homeAssistantWs`), active: true },
+			'b.json': workflow('n8n-nodes-base.set'),
+		});
+		const first = commandsIn(run(folder, '--write'), folder);
+		assert.strictEqual(first.length, 2);
+		const second = run(folder, '--write');
+		assert.match(second, /Nothing to change/);
+		assert.deepStrictEqual(commandsIn(second, folder), first);
+	});
+
+	it('never replaces a copy that is there already', () => {
+		const folder = folderWith({ 'a.json': workflow(`${OLD}.homeAssistantWs`) });
+		fs.writeFileSync(path.join(folder, 'a.json.bak'), 'of an earlier export');
+		run(folder, '--write');
+		assert.strictEqual(
+			fs.readFileSync(path.join(folder, 'a.json.bak'), 'utf8'),
+			'of an earlier export',
+		);
+		assert.strictEqual(read(folder, 'a.json.bak.1').nodes[0].type, `${OLD}.homeAssistantWs`);
+	});
+
+	it('goes on after a file it cannot read, says so, and fails', () => {
+		const folder = folderWith({ 'a.json': workflow(`${OLD}.homeAssistantWs`) });
+		fs.mkdirSync(path.join(folder, 'b.json'));
+		const missing = path.join(folder, 'missing.json');
+		assert.throws(
+			() =>
+				execFileSync(process.execPath, [SCRIPT, folder, missing, '--write'], {
+					encoding: 'utf8',
+					stdio: 'pipe',
+				}),
+			(error) => {
+				assert.strictEqual(error.status, 1);
+				assert.match(error.stderr, /b\.json/);
+				assert.match(error.stderr, /missing\.json/);
+				assert.strictEqual(commandsIn(error.stdout, folder).length, 1);
+				return true;
+			},
+		);
+		assert.strictEqual(read(folder, 'a.json').nodes[0].type, `${NEW}.homeAssistantWs`);
+	});
+
+	it('reads a file that starts with a byte order mark', () => {
+		const folder = folderWith({
+			'a.json': '\uFEFF' + JSON.stringify(workflow(`${OLD}.homeAssistantWs`)),
+		});
+		run(folder, '--write');
+		assert.strictEqual(read(folder, 'a.json').nodes[0].type, `${NEW}.homeAssistantWs`);
+	});
+
+	it('shows the notes on what to check by hand', () => {
+		const before = workflow(`${OLD}.homeAssistantWsTrigger`, 'n8n-nodes-base.set');
+		before.nodes[1].parameters = {
+			value: "={{ $('Node 0').params.resource }}",
+		};
+		assert.match(run(folderWith({ 'a.json': before })), /NOTE: .*"Node 1".*resource/);
 	});
 
 	it('takes a file that holds a list of workflows, and keeps its layout', () => {

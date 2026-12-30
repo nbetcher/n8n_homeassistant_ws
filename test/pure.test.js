@@ -86,15 +86,32 @@ describe('pure functions', () => {
 	it('read a generic command', () => {
 		assert.deepStrictEqual(command({ type: ' ping ' }), { type: 'ping', params: {} });
 		assert.deepStrictEqual(
-			command({ type: 'x', hasParameters: true, specifyBody: 'json', jsonBody: '{"a":1}' }),
+			command({
+				type: 'x',
+				hasParameters: true,
+				specifyParameters: 'json',
+				jsonParameters: '{"a":1}',
+			}),
 			{ type: 'x', params: { a: 1 } },
 		);
 		assert.throws(
-			() => command({ type: 'x', hasParameters: true, specifyBody: 'json', jsonBody: '{"id":1}' }),
+			() =>
+				command({
+					type: 'x',
+					hasParameters: true,
+					specifyParameters: 'json',
+					jsonParameters: '{"id":1}',
+				}),
 			/reserved/,
 		);
 		assert.throws(
-			() => command({ type: 'x', hasParameters: true, specifyBody: 'json', jsonBody: '[1]' }),
+			() =>
+				command({
+					type: 'x',
+					hasParameters: true,
+					specifyParameters: 'json',
+					jsonParameters: '[1]',
+				}),
 			/must be an object/,
 		);
 		assert.throws(() => command({ type: '  ' }), /Type is required/);
@@ -142,6 +159,35 @@ describe('node descriptions', () => {
 		assert.strictEqual(field.type, 'boolean');
 		assert.strictEqual(field.default, false);
 		assert.deepStrictEqual(field.displayOptions, { show: { protocol: ['wss'] } });
+	});
+
+	it('a parameter only refers to parameters that exist, and a locator offers a list and an ID', () => {
+		for (const name of [
+			'HomeAssistantWs',
+			'HomeAssistantWsTrigger',
+			'HomeAssistantWsGeneric',
+			'HomeAssistantWsGenericTrigger',
+		]) {
+			const { description } = new (require(`${NODES}${name}.node`)[name])();
+			const names = new Set(description.properties.map((property) => property.name));
+			const referred = [...(description.subtitle ?? '').matchAll(/\$parameter\["(\w+)"\]/g)].map(
+				(match) => match[1],
+			);
+			const visit = (property) => {
+				referred.push(...Object.keys(property.displayOptions?.show ?? {}));
+				referred.push(...(property.typeOptions?.loadOptionsDependsOn ?? []));
+				if (property.type === 'resourceLocator') {
+					const modes = property.modes.map((mode) => mode.name);
+					assert.deepStrictEqual(modes, ['list', 'id'], property.name);
+				}
+				property.options?.filter((option) => option.type).forEach(visit);
+			};
+			description.properties.forEach(visit);
+			for (const reference of referred) {
+				const root = reference.split('.')[0];
+				assert.ok(names.has(root), `${name} refers to ${reference}`);
+			}
+		}
 	});
 
 	it('every editor method a parameter names is registered, and no other', () => {
@@ -312,5 +358,52 @@ describe('per-item output', () => {
 		assert.notStrictEqual(output[1].json, output[2].json);
 		assert.notStrictEqual(output[1].json.nested, output[2].json.nested);
 		assert.notStrictEqual(output[0].json.nested, output[1].json.nested);
+	});
+});
+
+describe('trigger IDs', () => {
+	const { selectTriggers, triggerId } = require(NODES + 'model/Trigger');
+	const listed = {
+		device_id: 'remote',
+		domain: 'zha',
+		type: 'pressed',
+		subtype: 'button_1',
+	};
+
+	it('name the device, the domain, the entity, the type and the subtype', () => {
+		assert.strictEqual(triggerId(listed), 'remote/zha/pressed/button_1');
+		assert.strictEqual(
+			triggerId({
+				device_id: 'd',
+				domain: 'sensor',
+				entity_id: 'e',
+				type: 'temperature',
+			}),
+			'd/sensor/e/temperature',
+		);
+	});
+
+	it('an ID of both formats selects a trigger once, and only an unknown one is missing', () => {
+		const { triggers, missing } = selectTriggers(
+			[listed],
+			['remote/pressed/button_1', 'remote/zha/pressed/button_1', 'remote/pressed/button_9'],
+		);
+		assert.deepStrictEqual(triggers, [listed]);
+		assert.deepStrictEqual(missing, ['remote/pressed/button_9']);
+	});
+
+	it('an ID that is the new one of a trigger does not also select another by its old one', () => {
+		// The entity of the second trigger is called like the domain of the first.
+		const other = {
+			device_id: 'remote',
+			domain: 'x',
+			entity_id: 'zha',
+			type: 'pressed',
+			subtype: 'button_1',
+		};
+		assert.deepStrictEqual(
+			selectTriggers([listed, other], 'remote/zha/pressed/button_1').triggers,
+			[listed],
+		);
 	});
 });

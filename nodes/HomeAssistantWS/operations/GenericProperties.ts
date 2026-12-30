@@ -40,7 +40,7 @@ export function genericNodeProperties(withResponseOption: boolean): INodePropert
 
 		{
 			displayName: 'Specify Parameters',
-			name: 'specifyBody',
+			name: 'specifyParameters',
 			type: 'options',
 			displayOptions: {
 				show: {
@@ -65,12 +65,12 @@ export function genericNodeProperties(withResponseOption: boolean): INodePropert
 
 		{
 			displayName: 'Parameters',
-			name: 'bodyParameters',
+			name: 'commandParameters',
 			type: 'fixedCollection',
 			displayOptions: {
 				show: {
 					hasParameters: [true],
-					specifyBody: ['keypair'],
+					specifyParameters: ['keypair'],
 				},
 			},
 			typeOptions: {
@@ -112,12 +112,12 @@ export function genericNodeProperties(withResponseOption: boolean): INodePropert
 
 		{
 			displayName: 'JSON',
-			name: 'jsonBody',
+			name: 'jsonParameters',
 			type: 'json',
 			displayOptions: {
 				show: {
 					hasParameters: [true],
-					specifyBody: ['json'],
+					specifyParameters: ['json'],
 				},
 			},
 			default: '',
@@ -143,19 +143,19 @@ export function readGenericCommand(
 	if (!getParameter('hasParameters')) return { type, params: {} };
 
 	let params: object;
-	if (getParameter('specifyBody') === 'json') {
-		let body = getParameter('jsonBody');
+	if (getParameter('specifyParameters') === 'json') {
+		let given = getParameter('jsonParameters');
 		try {
-			if (typeof body === 'string') body = JSON.parse(body);
+			if (typeof given === 'string') given = JSON.parse(given);
 		} catch {
 			throw invalid('JSON parameter needs to be valid JSON');
 		}
-		if (!body || typeof body !== 'object' || Array.isArray(body)) {
+		if (!given || typeof given !== 'object' || Array.isArray(given)) {
 			throw invalid('JSON parameters must be an object');
 		}
-		params = body;
+		params = given;
 	} else {
-		const fields = getParameter('bodyParameters.parameters');
+		const fields = getParameter('commandParameters.parameters');
 		if (!Array.isArray(fields)) throw invalid('No parameters specified');
 		// The editor starts with one blank row. A row without a name is not a parameter.
 		params = Object.fromEntries(

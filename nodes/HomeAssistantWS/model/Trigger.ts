@@ -8,11 +8,25 @@ export interface Trigger {
 	[key: string]: unknown;
 }
 
-// Stored in saved workflows as the value of a selected trigger. Changing the format breaks them.
+const joined = (parts: Array<string | undefined>) => parts.filter(Boolean).join('/');
+
+/**
+ * Stored in saved workflows as the value of a selected trigger. Changing the format breaks them.
+ * Two integrations can offer a trigger of the same type on one device, so the domain is part of it.
+ */
 export function triggerId(trigger: Trigger): string {
-	return [trigger.device_id, trigger.entity_id, trigger.type, trigger.subtype]
-		.filter(Boolean)
-		.join('/');
+	return joined([
+		trigger.device_id,
+		trigger.domain,
+		trigger.entity_id,
+		trigger.type,
+		trigger.subtype,
+	]);
+}
+
+/** The ID that n8n-nodes-homeassistantws saved. It has no domain, so it can stand for several triggers. */
+function formerTriggerId(trigger: Trigger): string {
+	return joined([trigger.device_id, trigger.entity_id, trigger.type, trigger.subtype]);
 }
 
 export function triggerName(trigger: Trigger): string {
@@ -40,12 +54,18 @@ export function selectTriggers(
 		.flat()
 		.map((id) => String(id ?? '').trim())
 		.filter(Boolean);
-	// IDs are compared without the blanks around them, on both sides.
-	const listedId = (trigger: Trigger) => triggerId(trigger).trim();
-	const ids = new Set(listed.map(listedId));
-	return {
-		triggers: listed.filter((trigger) => wanted.includes(listedId(trigger))),
-		wanted,
-		missing: wanted.filter((id) => !ids.has(id)),
-	};
+	const chosen = new Set<Trigger>();
+	const missing: string[] = [];
+	for (const id of wanted) {
+		// IDs are compared without the blanks around them, on both sides.
+		const having = (format: (trigger: Trigger) => string) =>
+			listed.filter((trigger) => format(trigger).trim() === id);
+		const current = having(triggerId);
+		const found = current.length > 0 ? current : having(formerTriggerId);
+		found.forEach((trigger) => chosen.add(trigger));
+		if (found.length === 0) {
+			missing.push(id);
+		}
+	}
+	return { triggers: listed.filter((trigger) => chosen.has(trigger)), wanted, missing };
 }

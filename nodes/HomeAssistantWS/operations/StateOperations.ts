@@ -62,7 +62,7 @@ export const stateFields: INodeProperties[] = [
 					},
 					{
 						displayName: 'By ID',
-						name: 'name',
+						name: 'id',
 						type: 'string',
 						placeholder: 'sensor',
 					},
@@ -88,7 +88,7 @@ export const stateFields: INodeProperties[] = [
 					},
 					{
 						displayName: 'By ID',
-						name: 'name',
+						name: 'id',
 						type: 'string',
 						placeholder: 'sensor.living_room_temperature',
 					},
@@ -114,7 +114,7 @@ export const stateFields: INodeProperties[] = [
 					},
 					{
 						displayName: 'By ID',
-						name: 'name',
+						name: 'id',
 						type: 'string',
 						placeholder: 'living_room',
 					},

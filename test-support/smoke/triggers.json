@@ -11,7 +11,7 @@
 				"typeVersion": 1,
 				"position": [0, 0],
 				"parameters": {
-					"resource": "state",
+					"event": "state",
 					"entityId": "sensor.reader"
 				},
 				"credentials": {
@@ -30,8 +30,8 @@
 				"parameters": {
 					"type": "smoke_report",
 					"hasParameters": true,
-					"specifyBody": "json",
-					"jsonBody": "={ \"from\": \"state\", \"entity_id\": \"{{ $json.data.entity_id }}\" }"
+					"specifyParameters": "json",
+					"jsonParameters": "={ \"from\": \"state\", \"entity_id\": \"{{ $json.data.entity_id }}\" }"
 				},
 				"credentials": {
 					"homeAssistantWsApi": {
@@ -68,9 +68,12 @@
 				"typeVersion": 1,
 				"position": [0, 0],
 				"parameters": {
-					"resource": "trigger",
+					"event": "trigger",
 					"deviceId": "remote",
-					"triggerId": ["remote/pressed", "remote/registry-id-of-the-temperature/temperature"],
+					"triggerId": [
+						"remote/button/pressed",
+						"remote/sensor/registry-id-of-the-temperature/temperature"
+					],
 					"triggerSettings": {
 						"mappingMode": "defineBelow",
 						"value": {
@@ -108,8 +111,8 @@
 				"parameters": {
 					"type": "smoke_report",
 					"hasParameters": true,
-					"specifyBody": "json",
-					"jsonBody": "={ \"from\": \"device\", \"description\": \"{{ $json.data.description }}\" }"
+					"specifyParameters": "json",
+					"jsonParameters": "={ \"from\": \"device\", \"description\": \"{{ $json.data.description }}\" }"
 				},
 				"credentials": {
 					"homeAssistantWsApi": {
@@ -148,8 +151,8 @@
 				"parameters": {
 					"type": "subscribe_events",
 					"hasParameters": true,
-					"specifyBody": "json",
-					"jsonBody": "{\"event_type\": \"state_changed\"}"
+					"specifyParameters": "json",
+					"jsonParameters": "{\"event_type\": \"state_changed\"}"
 				},
 				"credentials": {
 					"homeAssistantWsApi": {
@@ -167,8 +170,8 @@
 				"parameters": {
 					"type": "smoke_report",
 					"hasParameters": true,
-					"specifyBody": "json",
-					"jsonBody": "={ \"from\": \"generic\", \"entity_id\": \"{{ $json.data.entity_id }}\" }"
+					"specifyParameters": "json",
+					"jsonParameters": "={ \"from\": \"generic\", \"entity_id\": \"{{ $json.data.entity_id }}\" }"
 				},
 				"credentials": {
 					"homeAssistantWsApi": {

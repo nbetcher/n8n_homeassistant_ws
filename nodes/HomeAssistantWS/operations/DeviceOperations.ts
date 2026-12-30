@@ -60,9 +60,8 @@ export const deviceFields: INodeProperties[] = [
 						},
 					},
 					{
-						// The internal name stays "name" so that saved workflows keep working.
 						displayName: 'By ID',
-						name: 'name',
+						name: 'id',
 						type: 'string',
 						placeholder: 'living_room',
 					},

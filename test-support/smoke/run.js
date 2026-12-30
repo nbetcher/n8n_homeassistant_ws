@@ -13,7 +13,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { setTimeout: sleep } = require('node:timers/promises');
-const { promisify } = require('node:util');
+const { isDeepStrictEqual, promisify } = require('node:util');
 
 const { BUTTON, TEMPERATURE, startFakeHouse } = require('../fakeHouse');
 
@@ -25,7 +25,13 @@ const HOUSE_PORT = 18123;
 const CREDENTIAL = { homeAssistantWsApi: { id: 'smoke-credential', name: 'Fake house' } };
 /** How long n8n gets to shut down before it is killed. */
 const STOP_LIMIT_MS = 60000;
-const TRIGGER_WORKFLOWS = ['smoke-state-trigger', 'smoke-device-trigger', 'smoke-generic-trigger'];
+const TRIGGER_WORKFLOWS = [
+	'smoke-state-trigger',
+	'smoke-device-trigger',
+	'smoke-generic-trigger',
+	// Saved with the upstream package, with a device trigger ID that has no domain.
+	'smoke-migrated-trigger',
+];
 const ENVIRONMENT = {
 	N8N_DIAGNOSTICS_ENABLED: 'false',
 	N8N_VERSION_NOTIFICATIONS_ENABLED: 'false',
@@ -342,26 +348,20 @@ async function main() {
 		assert.deepStrictEqual([...new Set(pairedWith)], [0, 1]);
 		step('the action workflow ran, and the fake house got lists as lists');
 
-		// A workflow as the upstream package saved it runs once the migration script has changed it.
-		const upstream = JSON.parse(fs.readFileSync(path.join(__dirname, 'actions.json'), 'utf8'));
-		upstream[0].id = 'smoke-migrated';
-		upstream[0].name = 'Smoke: saved with the upstream package';
-		const saved = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'smoke-migrate-')), 'saved.json');
-		fs.writeFileSync(
-			saved,
-			JSON.stringify(upstream).replaceAll(`${PACKAGE}.`, 'n8n-nodes-homeassistantws.'),
-		);
+		// Workflows as the upstream package saved them run once the migration script has changed them.
+		const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'smoke-migrate-'));
+		const saved = path.join(folder, 'saved.json');
+		fs.copyFileSync(path.join(__dirname, 'upstream.json'), saved);
 		execFileSync(process.execPath, [MIGRATE, saved, '--write']);
 		await n8n.importWorkflow(saved);
-		const calls = () => received.filter((command) => command.type === 'call_service').length;
-		const before = calls();
+		fs.rmSync(folder, { recursive: true, force: true });
 		const migrated = executionIn(await n8n.cli('execute', '--id=smoke-migrated', '--rawOutput'));
 		assert.ok(
 			!migrated.data.resultData.error,
 			`The migrated workflow failed: ${JSON.stringify(migrated.data.resultData.error)}`,
 		);
-		assert.strictEqual(calls(), before + 1);
-		fs.rmSync(path.dirname(saved), { recursive: true, force: true });
+		assert.strictEqual(received.filter((one) => one.type === 'call_service').length, 2);
+		assert.strictEqual(last('smoke_migrated').from, 'action');
 		step('a workflow saved with the upstream package ran after the migration script changed it');
 
 		for (const id of TRIGGER_WORKFLOWS) {
@@ -416,12 +416,18 @@ async function main() {
 			'an execution of every trigger workflow',
 			60000,
 		);
-		assert.deepStrictEqual(last('subscribe_trigger').trigger, [
-			BUTTON,
-			{ ...TEMPERATURE, above: 25 },
-		]);
+		const subscribed = received
+			.filter((command) => command.type === 'subscribe_trigger')
+			.map((command) => command.trigger);
+		assert.strictEqual(subscribed.length, 2);
+		for (const wanted of [[BUTTON, { ...TEMPERATURE, above: 25 }], [BUTTON]]) {
+			assert.ok(
+				subscribed.some((trigger) => isDeepStrictEqual(trigger, wanted)),
+				`Nothing subscribed to ${JSON.stringify(wanted)}: ${JSON.stringify(subscribed)}`,
+			);
+		}
 		step(
-			'all three triggers were activated and started executions, the sensor trigger with its threshold',
+			'all triggers were activated, the migrated one too, and started executions, the sensor trigger with its threshold',
 		);
 
 		// Each trigger workflow sends a field of its event back to the house.
@@ -429,6 +435,7 @@ async function main() {
 			async () =>
 				reported('state').length > 0 &&
 				reported('device').length > 0 &&
+				reported('migrated').length > 0 &&
 				reported('generic').some((report) => report.entity_id === 'sensor.other'),
 			'every trigger workflow to pass on an event',
 			60000,
@@ -439,6 +446,7 @@ async function main() {
 		);
 		assert.ok(reported('generic').some((report) => report.entity_id === 'sensor.reader'));
 		assert.strictEqual(reported('device')[0].description, 'the remote did something');
+		assert.strictEqual(reported('migrated')[0].description, 'the remote did something');
 		step('the events reached the next node, and the state trigger kept to its entity');
 
 		// Home Assistant restarts, and the integration of the remote is late: its triggers are missing
@@ -446,10 +454,11 @@ async function main() {
 		const restart = received.length;
 		const listedSinceRestart = () =>
 			received.slice(restart).filter((one) => one.type === 'device_automation/trigger/list').length;
+		// Each of the two workflows lists the triggers once when it reconnects. More is n8n trying again.
 		house.remoteIsLate = true;
 		house.dropClients();
 		await eventually(
-			async () => listedSinceRestart() >= 2,
+			async () => listedSinceRestart() > 2,
 			'n8n to try the device trigger again',
 			90000,
 		);
@@ -482,7 +491,7 @@ async function main() {
 			'entityId',
 			'loadEntityOptions',
 			{
-				resource: 'state',
+				event: 'state',
 			},
 		);
 		assert.deepStrictEqual(
@@ -495,7 +504,7 @@ async function main() {
 			'triggerId',
 			'loadTriggerOptions',
 			{
-				resource: 'trigger',
+				event: 'trigger',
 				deviceId: 'remote',
 			},
 		);
@@ -506,7 +515,7 @@ async function main() {
 			'triggerSettings',
 			'getTriggerSettingColumns',
 			{
-				resource: 'trigger',
+				event: 'trigger',
 				deviceId: 'remote',
 				triggerId: triggers.map((option) => option.value),
 			},

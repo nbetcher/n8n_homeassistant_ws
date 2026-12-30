@@ -34,7 +34,7 @@ function serviceDomain(settings: {
 			},
 			{
 				displayName: 'By ID',
-				name: 'name',
+				name: 'id',
 				type: 'string',
 				placeholder: 'light',
 			},
@@ -102,7 +102,7 @@ export const serviceActionOperations: INodeProperties[] = [
 			},
 			{
 				displayName: 'By ID',
-				name: 'name',
+				name: 'id',
 				type: 'string',
 				placeholder: 'turn_on',
 			},

@@ -23,12 +23,12 @@
 					"operation": "execute",
 					"serviceDomainId": {
 						"__rl": true,
-						"mode": "name",
+						"mode": "id",
 						"value": "light"
 					},
 					"serviceId": {
 						"__rl": true,
-						"mode": "name",
+						"mode": "id",
 						"value": "turn_on"
 					},
 					"serviceAttributeFields": {
@@ -119,7 +119,7 @@
 					"additionalFields": {
 						"entityType": {
 							"__rl": true,
-							"mode": "name",
+							"mode": "id",
 							"value": "sensor"
 						},
 						"resolveEntities": true

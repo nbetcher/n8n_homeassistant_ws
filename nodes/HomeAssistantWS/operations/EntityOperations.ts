@@ -62,7 +62,7 @@ export const entityFields: INodeProperties[] = [
 					},
 					{
 						displayName: 'By ID',
-						name: 'name',
+						name: 'id',
 						type: 'string',
 						placeholder: 'sensor',
 					},
@@ -87,7 +87,7 @@ export const entityFields: INodeProperties[] = [
 					},
 					{
 						displayName: 'By ID',
-						name: 'name',
+						name: 'id',
 						type: 'string',
 						placeholder: 'living_room',
 					},
@@ -112,7 +112,7 @@ export const entityFields: INodeProperties[] = [
 					},
 					{
 						displayName: 'By ID',
-						name: 'name',
+						name: 'id',
 						type: 'string',
 						placeholder: '0123456789abcdef0123456789abcdef',
 					},

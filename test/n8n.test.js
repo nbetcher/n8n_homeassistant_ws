@@ -46,7 +46,7 @@ async function assertDoesNotStart(starting, expected) {
 	assert.fail('The trigger started');
 }
 
-const byId = (value) => ({ __rl: true, mode: 'name', value });
+const byId = (value) => ({ __rl: true, mode: 'id', value });
 
 /** A field of the service field mapper, as the editor stores it in the parameter. */
 const mapperField = (id, type) => ({
@@ -152,7 +152,7 @@ function withSensorDevice(ha) {
 
 function deviceTrigger(triggers, settings, schema = []) {
 	return {
-		resource: 'trigger',
+		event: 'trigger',
 		deviceId: 'device',
 		triggerId: triggers.map(triggerId),
 		triggerSettings: {
@@ -334,7 +334,7 @@ describe('in n8n: IDs with blanks around them', { concurrency: true }, () => {
 	inN8n('a state trigger matches its entity when the ID has blanks around it', async (ha) => {
 		const run = await startTriggerNode(
 			HomeAssistantWsTrigger,
-			{ resource: 'state', entityId: ' sensor.reader ' },
+			{ event: 'state', entityId: ' sensor.reader ' },
 			{ ha },
 		);
 		try {
@@ -350,7 +350,7 @@ describe('in n8n: IDs with blanks around them', { concurrency: true }, () => {
 
 	inN8n('a device trigger is found when its ID has blanks around it', async (ha) => {
 		const parameters = {
-			resource: 'trigger',
+			event: 'trigger',
 			deviceId: ' device ',
 			triggerId: [` ${triggerId(BUTTON)} `],
 		};
@@ -360,6 +360,39 @@ describe('in n8n: IDs with blanks around them', { concurrency: true }, () => {
 
 		assert.deepStrictEqual(ha.received['device_automation/trigger/list'], { device_id: 'device' });
 		assert.strictEqual(ha.counts.subscribe_trigger, 1);
+	});
+});
+
+describe('in n8n: triggers of one device that differ only by domain', { concurrency: true }, () => {
+	const LOCK = { ...BUTTON, domain: 'lock' };
+	const start = (ha, id) =>
+		startTriggerNode(
+			HomeAssistantWsTrigger,
+			{ event: 'trigger', deviceId: 'device', triggerId: [id] },
+			{ ha },
+		);
+
+	inN8n('have IDs of their own, and only the selected one is subscribed to', async (ha) => {
+		ha.results['device_automation/trigger/list'] = [BUTTON, LOCK];
+		const options = await callEditorMethod(
+			HomeAssistantWsTrigger,
+			'loadOptions',
+			'loadTriggerOptions',
+			{ event: 'trigger', deviceId: 'device' },
+			{ ha },
+		);
+		assert.strictEqual(new Set(options.map((option) => option.value)).size, 2);
+
+		const run = await start(ha, triggerId(LOCK));
+		await run.stop();
+		assert.deepStrictEqual(ha.received.subscribe_trigger.trigger, [LOCK]);
+	});
+
+	inN8n('an ID saved without the domain selects what it always did', async (ha) => {
+		ha.results['device_automation/trigger/list'] = [BUTTON, LOCK];
+		const run = await start(ha, 'device/pressed');
+		await run.stop();
+		assert.deepStrictEqual(ha.received.subscribe_trigger.trigger, [BUTTON, LOCK]);
 	});
 });
 
@@ -406,7 +439,11 @@ describe('in n8n: requests per execution', { concurrency: true }, () => {
 			const parameters = {
 				resource: 'serviceAction',
 				operation: 'list',
-				serviceDomainId: { __rl: true, mode: 'name', value: '={{ $json.domain }}' },
+				serviceDomainId: {
+					__rl: true,
+					mode: 'id',
+					value: '={{ $json.domain }}',
+				},
 			};
 			const items = [
 				{ json: { domain: 'light' } },
@@ -474,7 +511,7 @@ describe('in n8n: entity lists', { concurrency: true }, () => {
 			HomeAssistantWsTrigger,
 			'loadOptions',
 			'loadEntityOptions',
-			{ resource: 'state' },
+			{ event: 'state' },
 			{ ha },
 		);
 
@@ -695,7 +732,7 @@ describe('in n8n: a certificate that cannot be verified', withCertificate, () =>
 			await assertDoesNotStart(
 				startTriggerNode(
 					HomeAssistantWsTrigger,
-					{ resource: 'state', entityId: 'sensor.reader' },
+					{ event: 'state', entityId: 'sensor.reader' },
 					{ ha },
 				),
 				(error) => {
