@@ -15,7 +15,7 @@
     "url": "https://github.com/nbetcher/n8n_homeassistant_ws.git"
   },
   "engines": {
-    "node": ">=20.15"
+    "node": ">=22"
   },
   "main": "index.js",
   "scripts": {
