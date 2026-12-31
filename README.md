@@ -26,17 +26,21 @@ This package is not verified by n8n. n8n 3 only installs and loads verified pack
 This package is a fork of [n8n-nodes-homeassistantws](https://github.com/Simiil/n8n_homeassistant_ws). n8n stores every node of a workflow under the name of its package, so workflows saved with that package do not find their nodes in this one: they fail with "Unrecognized node type". This package also stores a few parameters under clearer names. `scripts/migrate-workflows.js` in the repository changes both in exported workflows. The credential is the same. The script needs Node.js 18 or later and nothing else.
 
 1. Export your workflows: `n8n export:workflow --backup --output=ha-migration/`. Keep a second copy of that folder as your backup.
-2. In n8n, uninstall `n8n-nodes-homeassistantws` and install this package. Both define the same credential type, so do not keep both. Saved credentials are of that type and need no change.
-3. See what would change, then change it:
+2. See what would change, then change it. This only touches the exported files:
 
    ```
    node migrate-workflows.js ha-migration/
    node migrate-workflows.js ha-migration/ --write
    ```
 
-   A copy of every changed file is kept beside it, with `.bak` added.
-4. Run the commands that the script prints. They import the changed workflows, each replacing the one with the same ID, and publish those that were active. A workflow with edits that were not published is named instead, because the export holds those edits: look at it before you publish it. Import only the changed files: n8n deactivates every workflow that it imports.
-5. Restart n8n, so that the triggers of the published workflows start.
+   A copy of every changed file is kept beside it, with `.bak` added. The export holds a workflow as the editor shows it. If an active workflow has edits that were not published, the script prints a command that exports its live version too. Run that command, then run the script again.
+3. In n8n, uninstall `n8n-nodes-homeassistantws` and install this package. Both define the same credential type, so do not keep both. Saved credentials are of that type and need no change. Then **restart n8n**, with its workers if it has any, and check that the nodes panel shows the new nodes. From here until the end of step 4, workflows with the old nodes do not run, and n8n logs "Unrecognized node type" for them.
+4. Run the commands that the script printed. They import the changed workflows, each replacing the one with the same ID, and publish those that were active. Import only the changed files: n8n deactivates every workflow that it imports.
+5. Check that the workflows run. Older versions of n8n start published workflows only after another restart.
+
+Do not publish before step 3 is done. A running n8n tries to start a published workflow at once, and without the new nodes that fails with "Unrecognized node type". If that happened, import and publish the workflow again after the restart.
+
+Uninstall the old package in the editor, under **Settings > Community nodes**. The command `n8n community-node --uninstall` also runs `npm prune`, which removes every package that `~/.n8n/nodes/package.json` does not list, such as one that was copied there by hand.
 
 What the script changes in a node:
 

@@ -185,20 +185,6 @@ describe('migrating a workflow', () => {
 		);
 	});
 
-	it('the published version of a workflow is migrated with it', () => {
-		const before = {
-			...workflow(`${OLD}.homeAssistantWs`),
-			activeVersion: {
-				versionId: 'v',
-				nodes: workflow(`${OLD}.homeAssistantWs`).nodes,
-			},
-		};
-		const { workflow: after } = migrateWorkflow(before);
-		assert.strictEqual(after.nodes[0].type, `${NEW}.homeAssistantWs`);
-		assert.strictEqual(after.activeVersion.nodes[0].type, `${NEW}.homeAssistantWs`);
-		assert.strictEqual(after.activeVersion.versionId, 'v');
-	});
-
 	it('points out an expression that reads a renamed parameter, and leaves it', () => {
 		const before = workflow(`${OLD}.homeAssistantWsTrigger`, 'n8n-nodes-base.set');
 		before.nodes[1].parameters = {
@@ -322,17 +308,83 @@ describe('the migration command', () => {
 		]);
 	});
 
-	it('warns instead of publishing when the workflow has edits that were not published', () => {
-		const draft = {
-			...workflow(`${OLD}.homeAssistantWs`),
-			active: true,
-			versionId: 'v2',
-			activeVersionId: 'v1',
-		};
-		const folder = folderWith({ 'a.json': draft });
+	/** A workflow that is active in version v1, with edits on top of it that were not published. */
+	const draft = (type) => ({
+		...workflow(type),
+		active: true,
+		versionId: 'v2',
+		activeVersionId: 'v1',
+	});
+	/** The version that is live, as "export:workflow --version=v1" writes it. */
+	const live = (type) => ({ ...draft(type), versionId: 'v1' });
+	const HA = `${OLD}.homeAssistantWs`;
+	const OTHER = 'n8n-nodes-base.set';
+
+	it('asks for the live version of a workflow with edits that were not published', () => {
+		const folder = folderWith({ 'a.json': draft(HA) });
+		const asked = 'n8n export:workflow --id=w1 --version=v1 --output="w1.live.json"';
+		assert.deepStrictEqual(commandsIn(run(folder), folder), [asked]);
+
 		const output = run(folder, '--write');
-		assert.deepStrictEqual(commandsIn(output, folder), ['n8n import:workflow --input="a.json"']);
+		assert.deepStrictEqual(commandsIn(output, folder), [
+			asked,
+			'n8n import:workflow --input="a.json"',
+		]);
 		assert.match(output, /"Lights".*edits that were not published/);
+	});
+
+	it('asks for the live version too when the edited one has nothing to change', () => {
+		const folder = folderWith({ 'a.json': draft(OTHER) });
+		const output = run(folder);
+		assert.match(output, /Nothing to change/);
+		assert.match(output, /export:workflow --id=w1 --version=v1/);
+	});
+
+	it('does not ask for the live version of a workflow that is not active', () => {
+		const folder = folderWith({ 'a.json': { ...draft(HA), active: false } });
+		assert.doesNotMatch(run(folder, '--write'), /export:workflow/);
+	});
+
+	it('imports the live version after the edited one, and publishes it', () => {
+		// "z" sorts the edited version last, so the order cannot come from the names.
+		const folder = folderWith({ 'z.json': draft(HA), 'w1.live.json': live(HA) });
+		const expected = [
+			'n8n import:workflow --input="z.json"',
+			'n8n import:workflow --input="w1.live.json"',
+			'n8n publish:workflow --id=w1',
+		];
+		assert.deepStrictEqual(commandsIn(run(folder, '--write'), folder), expected);
+		assert.deepStrictEqual(commandsIn(run(folder, '--write'), folder), expected);
+	});
+
+	it('publishes the live version that was exported after the import, when n8n had deactivated it', () => {
+		const folder = folderWith({
+			'a.json': draft(HA),
+			'w1.live.json': { ...live(HA), active: false, activeVersionId: null },
+		});
+		assert.strictEqual(
+			commandsIn(run(folder, '--write'), folder).at(-1),
+			'n8n publish:workflow --id=w1',
+		);
+	});
+
+	it('publishes the live version as it was when that has nothing to change', () => {
+		const folder = folderWith({ 'a.json': draft(HA), 'w1.live.json': live(OTHER) });
+		assert.deepStrictEqual(commandsIn(run(folder, '--write'), folder), [
+			'n8n import:workflow --input="a.json"',
+			'n8n publish:workflow --id=w1 --versionId=v1',
+		]);
+	});
+
+	it('leaves a workflow alone when neither its live nor its edited version needs a change', () => {
+		const folder = folderWith({ 'a.json': draft(OTHER), 'w1.live.json': live(OTHER) });
+		assert.deepStrictEqual(commandsIn(run(folder, '--write'), folder), []);
+	});
+
+	it('says that n8n has to know the new nodes before the commands are run', () => {
+		const folder = folderWith({ 'a.json': workflow(HA) });
+		const output = run(folder, '--write');
+		assert.match(output, /install n8n-nodes-ha-websockets[^]*restart[^]*n8n import:workflow/i);
 	});
 
 	it('names the commands again on a second run', () => {

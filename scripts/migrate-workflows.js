@@ -136,20 +136,13 @@ function isWorkflow(value) {
 
 /**
  * A copy of the workflow with its nodes migrated, one line for each change, and notes on what to look
- * at by hand. An export can hold the published version too, which has nodes of its own.
+ * at by hand.
  */
 function migrateWorkflow(workflow) {
-	const changes = [];
 	const notes = workflow.nodes.flatMap(nodeNotes);
-	const migrateNodes = (holder) => {
-		const results = holder.nodes.map(migrateNode);
-		changes.push(...results.flatMap((result) => result.changes));
-		return { ...holder, nodes: results.map((result) => result.node) };
-	};
-	const migrated = migrateNodes(workflow);
-	if (isWorkflow(workflow.activeVersion)) {
-		migrated.activeVersion = migrateNodes(workflow.activeVersion);
-	}
+	const results = workflow.nodes.map(migrateNode);
+	const changes = results.flatMap((result) => result.changes);
+	const migrated = { ...workflow, nodes: results.map((result) => result.node) };
 	return { workflow: changes.length > 0 ? migrated : workflow, changes, notes };
 }
 
@@ -214,25 +207,88 @@ function migrateFile(file, write) {
 	return { changes, notes, changedBefore, workflows };
 }
 
-/** The commands that bring the changed files back into n8n, and what was active back to life. */
-function printCommands(files, workflows) {
-	console.log('\nTo bring the changed files back into n8n:');
-	files.forEach((file) => console.log(`  n8n import:workflow --input="${file}"`));
-
-	const active = workflows.filter((workflow) => workflow.active === true);
-	const isDraft = ({ versionId, activeVersionId }) =>
-		Boolean(versionId && activeVersionId && versionId !== activeVersionId);
-	const ids = new Set(
-		active.filter((workflow) => workflow.id && !isDraft(workflow)).map((workflow) => workflow.id),
+/**
+ * Whether the workflow is active in another version than the one in the file. n8n exports the version
+ * in the editor, with the edits that were not published, and only the ID of the live one.
+ */
+function isDraft({ id, active, versionId, activeVersionId }) {
+	return Boolean(
+		id && active === true && versionId && activeVersionId && versionId !== activeVersionId,
 	);
-	if (ids.size > 0) {
-		console.log('\nThese were active, and n8n deactivates what it imports. Publish them again:');
-		ids.forEach((id) => console.log(`  n8n publish:workflow --id=${id}`));
-	}
-	for (const workflow of active.filter(isDraft)) {
+}
+
+/** Finds the live version of an edited workflow among the entries, where it was exported too. */
+function liveVersionOf(draft, entries) {
+	return entries.find(
+		({ workflow }) => workflow.id === draft.id && workflow.versionId === draft.activeVersionId,
+	);
+}
+
+/** How to get the live versions that the export does not hold. They can have nodes of the old package too. */
+function printMissingVersions(entries) {
+	for (const { workflow, file } of entries) {
+		if (!isDraft(workflow) || liveVersionOf(workflow, entries)) {
+			continue;
+		}
+		const { name, id, activeVersionId } = workflow;
+		const output = path.join(path.dirname(file), `${id}.live.json`);
 		console.log(
-			`\nWorkflow "${workflow.name}" (${workflow.id}) was active and has edits that were not published. The export holds those edits, so look at it in the editor before you publish it.`,
+			`\nWorkflow "${name}" (${id}) has edits that were not published. Its file holds those edits, not the version that is live. Export that one beside it, then run this script on both:`,
 		);
+		console.log(
+			`  n8n export:workflow --id=${id} --version=${activeVersionId} --output="${output}"`,
+		);
+	}
+}
+
+/**
+ * The commands that bring the changed files back into n8n, and what was active back to life. An
+ * entry is a workflow, its file, and whether that file is to be imported.
+ */
+function printCommands(entries) {
+	const drafts = entries.filter(({ workflow }) => isDraft(workflow));
+	const liveVersions = drafts
+		.map(({ workflow }) => liveVersionOf(workflow, entries))
+		.filter((entry) => entry !== undefined);
+
+	const files = [...new Set(entries.filter((entry) => entry.toImport).map((entry) => entry.file))];
+	// The version that is imported last is the one that n8n publishes.
+	const liveFiles = new Set(liveVersions.map((entry) => entry.file));
+	const inOrder = [
+		...files.filter((file) => !liveFiles.has(file)),
+		...files.filter((file) => liveFiles.has(file)),
+	];
+	console.log(`
+Install ${NEW_PACKAGE} and restart n8n before you run these, with its workers if it has any. n8n
+cannot start a workflow whose nodes it does not know yet.
+
+To bring the changed files back into n8n:`);
+	inOrder.forEach((file) => console.log(`  n8n import:workflow --input="${file}"`));
+
+	const publish = new Set();
+	for (const { workflow, toImport } of entries) {
+		if (isDraft(workflow)) {
+			const live = liveVersionOf(workflow, entries);
+			if (live?.toImport) {
+				publish.add(`--id=${workflow.id}`);
+			} else if (live && toImport) {
+				publish.add(`--id=${workflow.id} --versionId=${workflow.activeVersionId}`);
+			}
+		} else if (toImport && workflow.id && workflow.active === true) {
+			publish.add(`--id=${workflow.id}`);
+		}
+	}
+	if (publish.size > 0) {
+		console.log('\nThese were active, and n8n deactivates what it imports. Publish them again:');
+		publish.forEach((version) => console.log(`  n8n publish:workflow ${version}`));
+	}
+
+	for (const { workflow, file } of drafts) {
+		if (liveVersionOf(workflow, entries)?.toImport) {
+			console.log(
+				`\nWorkflow "${workflow.name}" (${workflow.id}) then has its live version in the editor. The edits that were not published are in ${file}.`,
+			);
+		}
 	}
 }
 
@@ -258,8 +314,7 @@ function main(args) {
 	};
 
 	let changed = 0;
-	const toImport = [];
-	const workflows = [];
+	const entries = [];
 	const files = targets.flatMap((target) => attempt(target, () => jsonFiles([target])) ?? []);
 	for (const file of files) {
 		attempt(file, () => {
@@ -271,10 +326,8 @@ function main(args) {
 			if (result.changes.length > 0) {
 				changed++;
 			}
-			if (result.changes.length > 0 || result.changedBefore) {
-				toImport.push(file);
-				workflows.push(...result.workflows);
-			}
+			const toImport = result.changes.length > 0 || result.changedBefore;
+			entries.push(...result.workflows.map((workflow) => ({ workflow, file, toImport })));
 			if (result.changes.length + result.notes.length > 0) {
 				console.log(`${file}:`);
 				[...result.changes, ...result.notes].forEach((line) => console.log(`  ${line}`));
@@ -289,8 +342,9 @@ function main(args) {
 	} else {
 		console.log(`${changed} file(s) would change. Run again with --write to change them.`);
 	}
-	if (write && toImport.length > 0) {
-		printCommands(toImport, workflows);
+	printMissingVersions(entries);
+	if (write && entries.some((entry) => entry.toImport)) {
+		printCommands(entries);
 	}
 	return failed ? 1 : 0;
 }
