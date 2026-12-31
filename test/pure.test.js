@@ -1,6 +1,6 @@
 // Pure functions and node descriptions, tested without a server: npm run build && npm test
 const assert = require('node:assert');
-const { execFileSync } = require('node:child_process');
+const { execSync } = require('node:child_process');
 const path = require('node:path');
 const { describe, it } = require('node:test');
 
@@ -290,10 +290,8 @@ describe('service fields', () => {
 describe('the package', () => {
 	it('ships what n8n loads and no build cache', () => {
 		const [{ files }] = JSON.parse(
-			execFileSync('npm', ['pack', '--dry-run', '--json', '--ignore-scripts'], {
-				cwd: ROOT,
-				encoding: 'utf8',
-			}),
+			// Through a shell: on Windows npm is a script, which execFile does not find.
+			execSync('npm pack --dry-run --json --ignore-scripts', { cwd: ROOT, encoding: 'utf8' }),
 		);
 		const paths = files.map((file) => file.path);
 		for (const loaded of [...packageJson.n8n.nodes, ...packageJson.n8n.credentials]) {
