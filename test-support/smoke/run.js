@@ -204,6 +204,21 @@ class DockerN8n {
 	}
 }
 
+/**
+ * The nodes or credentials that n8n offers its editor. n8n can write this file again while it serves
+ * it, so a file that is cut short is read again.
+ */
+function typeList(editor, name) {
+	return eventually(
+		async () => {
+			const headers = { Cookie: editor.cookie };
+			return (await fetch(`${N8N}/types/${name}.json`, { headers })).json();
+		},
+		`n8n to serve its whole list of ${name}`,
+		30000,
+	);
+}
+
 async function eventually(check, what, timeout) {
 	const end = Date.now() + timeout;
 	let problem = '';
@@ -379,9 +394,7 @@ async function main() {
 		const editor = new Editor();
 		await editor.signIn();
 
-		const types = await (
-			await fetch(`${N8N}/types/nodes.json`, { headers: { Cookie: editor.cookie } })
-		).json();
+		const types = await typeList(editor, 'nodes');
 		for (const node of [
 			'homeAssistantWs',
 			'homeAssistantWsTrigger',
@@ -394,9 +407,7 @@ async function main() {
 			);
 		}
 		// The credential shows the icon of the nodes, and n8n can serve the file.
-		const credentialTypes = await (
-			await fetch(`${N8N}/types/credentials.json`, { headers: { Cookie: editor.cookie } })
-		).json();
+		const credentialTypes = await typeList(editor, 'credentials');
 		const { iconUrl } = credentialTypes.find((type) => type.name === 'homeAssistantWsApi');
 		assert.match(String(iconUrl), /homeAssistantWs\.svg$/, 'The credential has no icon');
 		const icon = await fetch(`${N8N}/${iconUrl}`, { headers: { Cookie: editor.cookie } });
